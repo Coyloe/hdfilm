@@ -19,6 +19,8 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
   | Animasyon | Düz renk alanlarını temizler, çizgileri belirginleştirir |
   | Eski film | Düşük kaliteli kaynaklar için güçlü gürültü temizleme |
 
+- **Kalite ve veri tasarrufu:** Sitenin kendi player'ına kalite seçtirir: Otomatik, En yüksek, Dengeli (720p ve altı), Tasarruf (en az veri). Panel o an oynayan çözünürlüğü ve tahmini veri kullanımını gösterir (ör. `540p · ~0.6 GB/saat`). "Küçültünce duraklat", pencere küçültülünce videoyu durdurur ve gereksiz indirmeyi keser. Kaynak tek kalite sunuyorsa bu seçimin etkisi olmaz.
+- **Açılış ekranı:** Uygulama site gibi değil, kendi yükleme ekranıyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
 - **Oynatma hızı:** %50 ile %300 arası.

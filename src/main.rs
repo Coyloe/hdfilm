@@ -6,7 +6,7 @@ use tao::{
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::windows::IconExtWindows,
-    window::{Fullscreen, Icon, WindowBuilder},
+    window::{Fullscreen, Icon, Theme, WindowBuilder},
 };
 use webview2_com::{
     ContainsFullScreenElementChangedEventHandler,
@@ -15,6 +15,7 @@ use webview2_com::{
     },
 };
 use windows::core::{BOOL, Interface};
+use wry::{MemoryUsageLevel, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 enum Ui {
     /// Page entered/left HTML fullscreen (player's fullscreen button).
@@ -22,7 +23,8 @@ enum Ui {
     /// F11 from the page.
     ToggleFullscreen,
 }
-use wry::{MemoryUsageLevel, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
+
+const BG: (u8, u8, u8, u8) = (20, 20, 20, 255); // matches the splash, so no white flash
 
 const URL: &str = "https://www.hdfilmcehennemi.nl/";
 
@@ -44,7 +46,7 @@ const BLOCKED: &[&str] = &[
 ];
 
 // (min, max, default) per setting; order matches K in inject.js.
-const SETTINGS: [(u16, u16, u16); 8] = [
+const SETTINGS: [(u16, u16, u16); 10] = [
     (100, 400, 100), // vol
     (0, 1, 0),       // hdr
     (50, 150, 100),  // br
@@ -53,6 +55,8 @@ const SETTINGS: [(u16, u16, u16); 8] = [
     (50, 300, 100),  // spd
     (0, 1, 0),       // cmp
     (0, 5, 0),       // up (upscaler preset)
+    (0, 3, 0),       // q  (quality: auto, max, balanced, saver)
+    (0, 1, 0),       // bg (pause when minimized)
 ];
 
 fn browser_args() -> String {
@@ -125,7 +129,9 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
     let ipc_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
-        .with_title("HDFilmCehennemi")
+        .with_title("HDFilm")
+        .with_theme(Some(Theme::Dark))
+        .with_background_color(BG)
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_maximized(true)
@@ -134,6 +140,7 @@ fn main() -> wry::Result<()> {
 
     let webview = WebViewBuilder::new()
         .with_url(URL)
+        .with_background_color(BG)
         .with_additional_browser_args(browser_args())
         .with_initialization_script_for_main_only(script, false)
         .with_ipc_handler(move |req| {
@@ -185,9 +192,9 @@ mod tests {
 
     #[test]
     fn settings_clamped() {
-        assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0");
-        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9"), "400,1,50,120,100,75,1,5");
-        assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0");
+        assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0,0,0");
+        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,5,3,1");
+        assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0,0,0");
     }
 
     #[test]

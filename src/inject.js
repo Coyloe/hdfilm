@@ -3,11 +3,52 @@
 (() => {
   if (window.__hdx) return;
   window.__hdx = 1;
-  const K = ['vol', 'hdr', 'br', 'ct', 'sat', 'spd', 'cmp', 'up'];
-  const DEF = [100, 0, 100, 100, 100, 100, 0, 0];
+  const K = ['vol', 'hdr', 'br', 'ct', 'sat', 'spd', 'cmp', 'up', 'q', 'bg'];
+  const DEF = [100, 0, 100, 100, 100, 100, 0, 0, 0, 0];
   const pack = (a) => Object.fromEntries(K.map((k, i) => [k, a[i]]));
   let S = pack([/*S*/]);
   const isTop = window === window.top;
+
+  // ---------- splash: app-style loading screen on the first page of a session ----------
+  if (isTop && !sessionStorage.getItem('hdxs')) {
+    const sp = document.createElement('div');
+    sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
+      :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;display:flex;
+        align-items:center;justify-content:center;transition:opacity .35s ease}
+      .c{display:flex;flex-direction:column;align-items:center;gap:18px;animation:in .5s cubic-bezier(.2,.8,.2,1) both}
+      .m{width:84px;height:84px;border-radius:22px;background:linear-gradient(135deg,#ff9a1f,#ff5a00);
+        display:grid;place-items:center;box-shadow:0 10px 40px #ff6a0040}
+      h1{margin:0;font:600 30px 'Segoe UI',sans-serif;color:#eee;letter-spacing:.02em}
+      h1 b{color:#ff7a00}
+      p{margin:-10px 0 0;font:13px 'Segoe UI',sans-serif;color:#777;letter-spacing:.08em;text-transform:uppercase}
+      .bar{width:180px;height:3px;border-radius:2px;background:#2a2a2a;overflow:hidden;margin-top:8px}
+      .bar i{display:block;width:40%;height:100%;border-radius:2px;background:#ff7a00;animation:ld 1.1s ease-in-out infinite}
+      @keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
+      @keyframes in{from{opacity:0;transform:translateY(8px) scale(.96)}}
+    </style><div class="c"><div class="m"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="#fff"/></svg></div>
+      <h1>HD<b>Film</b></h1><p>Masaüstü</p><div class="bar"><i></i></div></div>`;
+    // Attach before the page paints anything (documentElement does not exist yet at injection time).
+    const noBar = document.createElement('style');
+    noBar.textContent = 'html{scrollbar-width:none}'; // hide the site's scrollbar behind the splash
+    const attach = () => document.documentElement && (document.documentElement.append(noBar, sp), true);
+    if (!attach()) new MutationObserver((_, o) => attach() && o.disconnect()).observe(document, { childList: true });
+    const challenge = () => /just a moment/i.test(document.title) || location.search.includes('__cf_chl');
+    let gone = false;
+    const hide = (done) => {
+      if (gone) return;
+      gone = true;
+      if (done) sessionStorage.setItem('hdxs', '1');
+      sp.style.opacity = '0';
+      setTimeout(() => { sp.remove(); noBar.remove(); }, 400);
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => document.documentElement.appendChild(sp), 0); // stay above the settings UI
+      if (challenge()) setTimeout(() => hide(false), 5000); // let the user see a check that needs a click
+      else setTimeout(() => hide(true), 1500); // don't wait for every poster image
+    });
+    window.addEventListener('load', () => { if (!challenge()) hide(true); });
+    setTimeout(() => hide(false), 12000);
+  }
 
   // ---------- audio: boost + compressor (only hooked once needed) ----------
   let ctx;
@@ -133,7 +174,48 @@
     const u = ups.get(v);
     if (u) u.cv.style.filter = f;
   }
+  // ---------- quality: drive the site's own JW Player, no custom player ----------
+  // q: 0 auto (player decides), 1 highest, 2 balanced (<=720p), 3 data saver (lowest)
+  let qInfo = '';
+  const resName = (w, h) => (w >= 1800 ? '1080p' : w >= 1200 ? '720p' : w >= 960 ? '540p' : w >= 800 ? '480p' : h + 'p');
+  function quality() {
+    let p;
+    try { p = window.jwplayer && window.jwplayer(); } catch (e) { return; }
+    if (!p || !p.getQualityLevels) return;
+    if (!p.__hdxq) { p.__hdxq = 1; p.on('levels', quality); p.on('visualQuality', quality); }
+    const L = p.getQualityLevels() || [];
+    const real = L.map((l, i) => ({ i, w: l.width || 0, b: l.bitrate || 0 })).filter((l) => l.w);
+    if (real.length > 1) {
+      const hi = real.reduce((a, c) => (c.w > a.w || (c.w === a.w && c.b > a.b) ? c : a));
+      const lo = real.reduce((a, c) => (c.w < a.w || (c.w === a.w && c.b < a.b) ? c : a));
+      const mid = real.filter((l) => l.w <= 1280).reduce((a, c) => (!a || c.w > a.w ? c : a), null) || lo;
+      let want = [-1, hi.i, mid.i, lo.i][S.q];
+      if (!S.q && p.__hdxForced) want = L.findIndex((l) => !l.width); // back to the player's Auto
+      if (want >= 0 && p.getCurrentQuality() !== want) p.setCurrentQuality(want);
+      p.__hdxForced = !!S.q;
+    }
+    const lv = (p.getVisualQuality && p.getVisualQuality() || {}).level;
+    if (!lv || !lv.width) return;
+    const gb = lv.bitrate ? ` · ~${(lv.bitrate * 450 / 1e9).toFixed(1)} GB/saat` : ''; // bit/s * 3600 / 8
+    const info = resName(lv.width, lv.height) + gb + (real.length > 1 ? '' : ' · kaynakta tek kalite');
+    if (info === qInfo) return;
+    qInfo = info;
+    if (ui) ui.sync();
+    if (!isTop) window.top.postMessage({ __hdxqi: info }, '*');
+  }
+
+  // Data saver: stop buffering while the window is minimized / hidden.
+  document.addEventListener('visibilitychange', () => {
+    if (!S.bg || document.visibilityState !== 'hidden') return;
+    document.querySelectorAll('video').forEach((v) => { if (!v.paused) { v.pause(); v.__hdxbg = 1; } });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    document.querySelectorAll('video').forEach((v) => { if (v.__hdxbg) { v.__hdxbg = 0; v.play().catch(() => {}); } });
+  });
+
   function applyAll() {
+    quality();
     document.querySelectorAll('video').forEach(video);
     for (let i = 0; i < window.frames.length; i++) window.frames[i].postMessage({ __hdx: S }, '*');
   }
@@ -163,7 +245,7 @@
 
   const onMedia = (e) => {
     if (!(e.target instanceof HTMLVideoElement)) return;
-    if (e.type === 'play' || e.type === 'loadedmetadata') video(e.target);
+    if (e.type === 'play' || e.type === 'loadedmetadata') { video(e.target); quality(); }
     playState();
   };
   ['play', 'loadedmetadata', 'pause', 'ended', 'emptied'].forEach((t) => document.addEventListener(t, onMedia, true));
@@ -176,6 +258,7 @@
     if (!isTop) return;
     if (d.__hdxset) { S = toS(d.__hdxset); applyAll(); save(); ui && ui.sync(); }
     if ('__hdxplay' in d) { childPlaying = !!d.__hdxplay; playState(); }
+    if (typeof d.__hdxqi === 'string') { qInfo = d.__hdxqi.slice(0, 80); ui && ui.sync(); }
     if (d.__hdxfs) window.ipc.postMessage('fs');
     if (d.__hdxf2 && ui) ui.toggle();
   });
@@ -214,8 +297,10 @@
     ['sat', 'Doygunluk', 0, 200, 1],
     ['spd', 'Oynatma hızı', 50, 300, 25],
   ];
-  const TOGGLES = [['hdr', 'Sahte HDR'], ['cmp', 'Ses dengeleyici']];
+  const TOGGLES = [['hdr', 'Sahte HDR'], ['cmp', 'Ses dengeleyici'], ['bg', 'Küçültünce duraklat']];
   const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film'];
+  // [label, hint] per quality mode
+  const QN = [['Otomatik', 'İnternetine göre'], ['En yüksek', 'En net görüntü'], ['Dengeli', '720p ve altı'], ['Tasarruf', 'En az veri']];
   const O = '#ff7a00';
   const EASE = 'cubic-bezier(.2,.8,.2,1)';
   const css = `
@@ -258,7 +343,17 @@
     .u button.on{background:${O};border-color:${O};color:#1b1b1b;font-weight:600}
     button.x{margin-top:12px;width:100%;padding:8px;border:1px solid ${O};border-radius:8px;background:transparent;color:${O};cursor:pointer;font:inherit;transition:background .15s,color .15s}
     button.x:hover{background:${O};color:#1b1b1b}
-    small{display:block;margin-top:8px;color:#777}`;
+    small{display:block;margin-top:8px;color:#777}
+    .q{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+    .q button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid #3a3a3a;border-radius:10px;
+       background:#2a2a2a;color:#ddd;cursor:pointer;font:600 13px 'Segoe UI',sans-serif;text-align:left;transition:background .15s,border-color .15s}
+    .q button span{font:400 11px 'Segoe UI',sans-serif;color:#8a8a8a}
+    .q button:hover{border-color:${O}}
+    .q button.on{border-color:${O};background:#ff7a0018;color:${O}}
+    .q button.on span{color:#c98a55}
+    .qi{display:flex;align-items:center;gap:8px;margin:8px 0 2px;padding:7px 10px;border-radius:8px;background:#242424;color:#bbb;font-size:12px}
+    .qi:before{content:'';width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 6px #3ddc84}
+    .qi:empty{display:none}`;
   const ICON = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
   const row = ([k, t, a, b, st]) =>
@@ -272,6 +367,8 @@
       ${withReload ? `<button class="f rl" title="Yenile">${ICON('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>')}</button>` : ''}
       <button class="f g" title="Ayarlar (F2)">${ICON(GEAR)}</button>
       <div class="p"><h3>Ayarlar</h3>
+      <h4>Kalite</h4><div class="q">${QN.map(([n, h], i) => `<button data-q="${i}">${n}<span>${h}</span></button>`).join('')}</div>
+      <div class="qi"></div>${tog(TOGGLES[2])}
       <h4>Upscaler</h4><div class="u">${UPN.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div>
       <h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}
       <h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}
@@ -280,15 +377,20 @@
     const panel = root.querySelector('.p');
     const gear = root.querySelector('.g');
     const ub = [...root.querySelectorAll('.u button')];
+    const qb = [...root.querySelectorAll('.q button')];
+    const qi = root.querySelector('.qi');
     const sync = () => {
       ROWS.forEach(([k]) => { root.getElementById(k).value = S[k]; root.getElementById('v_' + k).textContent = S[k] + '%'; });
       TOGGLES.forEach(([k]) => { root.getElementById(k).checked = !!S[k]; });
       ub.forEach((b) => b.classList.toggle('on', +b.dataset.u === S.up));
+      qb.forEach((b) => b.classList.toggle('on', +b.dataset.q === S.q));
+      qi.textContent = qInfo ? 'Şu an: ' + qInfo : '';
     };
     const set = (k, v) => { S[k] = v; sync(); changed(); };
     ROWS.forEach(([k]) => root.getElementById(k).addEventListener('input', (e) => set(k, +e.target.value)));
     TOGGLES.forEach(([k]) => root.getElementById(k).addEventListener('change', (e) => set(k, e.target.checked ? 1 : 0)));
     ub.forEach((b) => b.addEventListener('click', () => set('up', +b.dataset.u)));
+    qb.forEach((b) => b.addEventListener('click', () => set('q', +b.dataset.q)));
     root.querySelector('.x').onclick = () => { S = pack(DEF); sync(); changed(); };
 
     const toggle = (open = !panel.classList.contains('o')) => {
