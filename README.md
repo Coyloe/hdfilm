@@ -1,0 +1,71 @@
+# HDFilm Desktop
+
+HDFilmCehennemi'yi tek tıkla açan, Rust ile yazılmış hafif bir Windows masaüstü uygulaması.
+Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses ve görüntü ayarları ekler.
+
+![Ayarlar paneli](docs/ayarlar.png)
+
+## Özellikler
+
+- **Tek tık, hızlı açılış:** Windows'un kendi WebView2 motorunu kullanır. Uygulama yaklaşık 600 KB, içinde ayrı bir tarayıcı yok.
+- **Reklam ve izleyici engeli:** Reklam, popup reklam ve izleyici (analytics) domainleri tarayıcının kendi DNS'inde engellenir. Popup pencereler açılmaz. Ana pencere sitenin dışına yönlendirilemez.
+- **Upscaler:** Görüntüyü ekran kartında ekran çözünürlüğüne büyütür ve AMD'nin keskinleştirme yöntemine (CAS) benzer bir filtre uygular. Yalnızca parlaklık detayına dokunur; filmin renk tonu, doygunluğu ve kontrastı değişmez.
+
+  | Preset | Ne yapar |
+  |---|---|
+  | Film | Doğal keskinlik, filmin dokusunu (grenini) korur |
+  | Aksiyon | Hareketli sahnelerde daha keskin detay |
+  | Dizi | Yayın sıkıştırmasından gelen bozulmaları temizler |
+  | Animasyon | Düz renk alanlarını temizler, çizgileri belirginleştirir |
+  | Eski film | Düşük kaliteli kaynaklar için güçlü gürültü temizleme |
+
+- **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
+- **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
+- **Oynatma hızı:** %50 ile %300 arası.
+- **Tam ekran:** Player'ın tam ekran düğmesi pencereyi de tam ekran yapar. F11 her zaman çalışır.
+- **Akıllı ayarlar düğmesi:** Video oynarken sağ kenarda ince bir çentiğe dönüşür. Üzerine gelince açılır. Tam ekranda da kullanılabilir.
+- **Yenile düğmesi:** Sol üst köşede. Player takıldığında sayfayı hızlıca yeniler.
+- **Düşük RAM:** Önceki sayfa bellekte tutulmaz. Pencere küçültülünce WebView düşük bellek moduna geçer.
+
+## Kısayollar
+
+| Tuş | İşlev |
+|---|---|
+| F2 | Ayarlar panelini aç/kapat |
+| F11 | Tam ekran |
+| F5 | Sayfayı yenile |
+
+Panel, dışında herhangi bir yere tıklayınca kapanır. Ayarlar `%APPDATA%\hdfilm\settings.txt` dosyasında saklanır.
+
+## Kurulum
+
+### Hazır sürüm
+
+[Releases](../../releases) sayfasından `hdfilm.exe` dosyasını indirip çalıştırın. Kurulum gerekmez.
+
+Gereksinim: Windows 10/11 ve Microsoft Edge WebView2 Runtime (Windows 11'de hazır gelir).
+
+### Kaynaktan derleme
+
+```powershell
+git clone https://github.com/Coyloe/hdfilm.git
+cd hdfilm
+cargo build --release
+```
+
+Çıktı: `target\release\hdfilm.exe`
+
+## Yapı
+
+| Dosya | İçerik |
+|---|---|
+| `src/main.rs` | Pencere, WebView2, reklam engeli, tam ekran, ayarların kaydı |
+| `src/inject.js` | Sayfaya enjekte edilen ayarlar paneli, upscaler (WebGL) ve ses işleme |
+| `build.rs` | Uygulama ikonunu exe'ye gömer |
+
+## Notlar
+
+- Upscaler, ses yükseltme ve ses dengeleyici yalnızca player videoyu engelsiz yüklediğinde çalışır. Video başka bir sunucudan izinsiz yükleniyorsa bu özellikler kendini kapatır ve video normal oynar.
+- Videonun geç açılması genelde sitenin video sunucularından (CDN) kaynaklanır. Takılırsa ↻ ile yenileyin.
+
+Bu proje resmi değildir ve site ile bir bağlantısı yoktur.

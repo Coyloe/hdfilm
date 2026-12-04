@@ -1,0 +1,199 @@
+#![windows_subsystem = "windows"] // no console window
+
+use std::path::PathBuf;
+use tao::{
+    dpi::LogicalSize,
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
+    platform::windows::IconExtWindows,
+    window::{Fullscreen, Icon, WindowBuilder},
+};
+use webview2_com::{
+    ContainsFullScreenElementChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE, ICoreWebView2_13, ICoreWebView2Profile3,
+    },
+};
+use windows::core::{BOOL, Interface};
+
+enum Ui {
+    /// Page entered/left HTML fullscreen (player's fullscreen button).
+    ElementFullscreen(bool),
+    /// F11 from the page.
+    ToggleFullscreen,
+}
+use wry::{MemoryUsageLevel, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
+
+const URL: &str = "https://www.hdfilmcehennemi.nl/";
+
+// Ad / popunder / tracker networks. Resolved to "not found" inside the browser's own DNS,
+// so their scripts, iframes and video ads never load: the biggest RAM and CPU saving.
+const BLOCKED: &[&str] = &[
+    "doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com",
+    "googletagservices.com", "adservice.google.com", "amazon-adsystem.com", "adnxs.com",
+    "criteo.com", "criteo.net", "rubiconproject.com", "pubmatic.com", "taboola.com", "outbrain.com",
+    "mgid.com", "adskeeper.co.uk", "adskeeper.com", "revcontent.com", "popads.net", "popcash.net",
+    "propellerads.com", "propellerclick.com", "onclickads.net", "onclickalgo.com", "adsterra.com",
+    "exoclick.com", "exosrv.com", "magsrv.com", "pemsrv.com", "realsrv.com", "juicyads.com",
+    "trafficjunky.net", "trafficstars.com", "tsyndicate.com", "adcash.com", "acscdn.com",
+    "hilltopads.net", "clickadu.com", "galaksion.com", "clickaine.com", "a-ads.com",
+    "ad-maven.com", "admaven.com", "bidvertiser.com", "histats.com", "statcounter.com",
+    "mc.yandex.ru", "mc.yandex.com", "hotjar.com", "clarity.ms", "scorecardresearch.com",
+    "quantserve.com", "onesignal.com", "pushengage.com", "smartadserver.com", "adform.net",
+    "googletagmanager.com", "cloudflareinsights.com", "jwpltx.com", // seen on this site: analytics only
+];
+
+// (min, max, default) per setting; order matches K in inject.js.
+const SETTINGS: [(u16, u16, u16); 8] = [
+    (100, 400, 100), // vol
+    (0, 1, 0),       // hdr
+    (50, 150, 100),  // br
+    (50, 150, 100),  // ct
+    (0, 200, 100),   // sat
+    (50, 300, 100),  // spd
+    (0, 1, 0),       // cmp
+    (0, 5, 0),       // up (upscaler preset)
+];
+
+fn browser_args() -> String {
+    let rules: Vec<String> =
+        BLOCKED.iter().map(|d| format!("MAP {d} ~NOTFOUND, MAP *.{d} ~NOTFOUND")).collect();
+    // BackForwardCache off: a left page is freed instead of kept alive in RAM.
+    format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache \
+         --autoplay-policy=no-user-gesture-required --disable-background-networking \
+         --disable-component-update --disable-sync --disable-extensions \
+         \"--host-resolver-rules={}\"",
+        rules.join(", ")
+    )
+}
+
+// Main frame may only stay on the site (it changes TLDs, so match by name).
+fn allowed(url: &str) -> bool {
+    url.starts_with("about:") || url.contains("hdfilmcehennemi")
+}
+
+/// Untrusted text (file or page IPC) -> clamped numbers, re-serialized.
+fn parse_settings(s: &str) -> String {
+    let mut it = s.trim().split(',');
+    SETTINGS
+        .iter()
+        .map(|&(lo, hi, def)| {
+            it.next().and_then(|v| v.trim().parse::<u16>().ok()).map_or(def, |v| v.clamp(lo, hi)).to_string()
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn settings_path() -> PathBuf {
+    let dir = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("hdfilm");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("settings.txt")
+}
+
+/// Edge tracking prevention blocks storage for some third-party player/CDN hosts,
+/// which leaves those players stuck loading. Ads are blocked by DNS instead.
+fn disable_tracking_prevention(webview: &WebView) {
+    unsafe {
+        let Ok(profile) = webview.webview().cast::<ICoreWebView2_13>().and_then(|w| w.Profile()) else { return };
+        if let Ok(p) = profile.cast::<ICoreWebView2Profile3>() {
+            let _ = p.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE);
+        }
+    }
+}
+
+/// WebView2 only fills the webview on HTML fullscreen; forward it so the window goes fullscreen too.
+fn watch_element_fullscreen(webview: &WebView, proxy: EventLoopProxy<Ui>) {
+    let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+        if let Some(wv) = sender {
+            let mut fs = BOOL(0);
+            unsafe { wv.ContainsFullScreenElement(&mut fs)? };
+            let _ = proxy.send_event(Ui::ElementFullscreen(fs.as_bool()));
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    let _ = unsafe { webview.webview().add_ContainsFullScreenElementChanged(&handler, &mut token) };
+}
+
+fn main() -> wry::Result<()> {
+    let path = settings_path();
+    let settings = parse_settings(&std::fs::read_to_string(&path).unwrap_or_default());
+    let script = include_str!("inject.js").replace("/*S*/", &settings);
+
+    let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let ipc_proxy = event_loop.create_proxy();
+    let window = WindowBuilder::new()
+        .with_title("HDFilmCehennemi")
+        .with_window_icon(Icon::from_resource(1, None).ok())
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_maximized(true)
+        .build(&event_loop)
+        .expect("window");
+
+    let webview = WebViewBuilder::new()
+        .with_url(URL)
+        .with_additional_browser_args(browser_args())
+        .with_initialization_script_for_main_only(script, false)
+        .with_ipc_handler(move |req| {
+            let body = req.body();
+            if let Some(s) = body.strip_prefix("s:") {
+                let _ = std::fs::write(&path, parse_settings(s));
+            } else if body == "fs" {
+                let _ = ipc_proxy.send_event(Ui::ToggleFullscreen);
+            }
+        })
+        .with_navigation_handler(|url| allowed(&url))
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny) // block popup ads
+        .build(&window)?;
+    disable_tracking_prevention(&webview);
+    watch_element_fullscreen(&webview, proxy);
+
+    // Window is fullscreen while the player is fullscreen or the user pressed F11.
+    let (mut element_fs, mut user_fs) = (false, false);
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        let before = element_fs || user_fs;
+        match event {
+            Event::UserEvent(Ui::ElementFullscreen(on)) => element_fs = on,
+            Event::UserEvent(Ui::ToggleFullscreen) => user_fs = !user_fs,
+            // Minimized: let WebView2 trim memory; restored: full speed again.
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                let level = if window.is_minimized() { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal };
+                let _ = webview.set_memory_usage_level(level);
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            _ => {}
+        }
+        let after = element_fs || user_fs;
+        if after != before {
+            window.set_fullscreen(after.then_some(Fullscreen::Borderless(None)));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nav_filter() {
+        assert!(allowed("https://www.hdfilmcehennemi.nl/film/x"));
+        assert!(!allowed("https://ads.example.com/"));
+    }
+
+    #[test]
+    fn settings_clamped() {
+        assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0");
+        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9"), "400,1,50,120,100,75,1,5");
+        assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0");
+    }
+
+    #[test]
+    fn block_rules() {
+        let a = browser_args();
+        assert!(a.contains("MAP *.doubleclick.net ~NOTFOUND"));
+        assert!(!a.contains("hdfilmcehennemi"));
+    }
+}
