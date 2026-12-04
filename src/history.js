@@ -8,10 +8,14 @@
       i: /^\/images\/[\w\-/@.]+$/.test(x.i) ? x.i : '', at: +x.at || 0, pos: +x.pos || 0, dur: +x.dur || 0 }))
     .slice(0, 20);
   const histParse = (s) => { try { return histClean(JSON.parse(s || '[]')); } catch (e) { return []; } };
+  // Removed by the user: key -> when. Older copies (the launch-time file, other pages) stay out;
+  // watching it again brings it back.
+  let HDEL = {};
+  try { HDEL = JSON.parse(localStorage.getItem('hdxdel') || '{}') || {}; } catch (e) { /* none */ }
   // Newest entry per film/series wins: the app's file (as of launch) and what pages wrote since.
   const histMerge = (...lists) => {
     const m = new Map();
-    for (const x of lists.flat()) if (!m.has(x.k) || x.at > m.get(x.k).at) m.set(x.k, x);
+    for (const x of lists.flat()) if (x.at > (+HDEL[x.k] || 0) && (!m.has(x.k) || x.at > m.get(x.k).at)) m.set(x.k, x);
     return [...m.values()].sort((a, b) => b.at - a.at).slice(0, 20);
   };
   let H = histMerge(histParse('/*H*/'), histParse(localStorage.getItem('hdxh2')));
@@ -22,6 +26,15 @@
     if (now || Date.now() - histSaved > 10000) { histSaved = Date.now(); window.ipc.postMessage('h:' + j); }
   };
   window.addEventListener('pagehide', () => { if (histSaved) histSave(true); });
+  const histDelete = (k) => {
+    const now = Date.now();
+    for (const d in HDEL) if (!(now - HDEL[d] < 30 * 864e5)) delete HDEL[d];
+    HDEL[k] = now;
+    localStorage.setItem('hdxdel', JSON.stringify(HDEL));
+    H = H.filter((x) => x.k !== k);
+    histSave(true);
+    if (histRender) histRender();
+  };
 
   // Page heading -> name: drops the year, "N. Sezon N. Bölüm" and the site's "izle" (at the end, or between
   // the Turkish and original names: "Odyssey izle The Odyssey" -> "Odyssey - The Odyssey").
@@ -186,7 +199,21 @@
       .n svg{opacity:0;transform:scale(.4);transition:opacity .2s,transform .2s}
       .n:hover svg,.n:focus-visible svg{opacity:1;transform:none}
       .n[hidden]{display:none}
-      .it{border-radius:8px;margin-bottom:2px}
+      .it{position:relative;border-radius:8px;margin-bottom:2px}
+      /* remove: a small x on hover, then "Emin misiniz?" over the card */
+      .del{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:6px;background:#202020e6;color:#a8a8a8;
+        opacity:0;transition:opacity .15s,background .15s,color .15s}
+      .del svg{width:14px;height:14px}
+      .it:hover .del,.del:focus-visible{opacity:1}
+      .del:hover{background:#3a3a3a;color:#fff}
+      .ask{position:absolute;inset:0;z-index:2;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;
+        border-radius:8px;background:#181818eb;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);animation:ask .15s ease}
+      .ask span{flex-basis:100%;text-align:center;font-weight:600}
+      .ask button{padding:5px 14px;border-radius:6px;background:#ffffff14;font-size:12px;font-weight:600}
+      .ask button:hover{background:#ffffff24}
+      .ask .yes{background:#ff7a00;color:#1a1a1a}
+      .ask .yes:hover{background:#ff9233}
+      @keyframes ask{from{opacity:0}}
       .it.cur{background:#ff7a0014;box-shadow:inset 3px 0 0 #ff7a00}
       a{color:inherit;text-decoration:none}
       a.c{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;transition:background .15s}
@@ -228,7 +255,7 @@
       a.ep small{color:#7a7a7a;font-size:11px}
       a.ep.cur{background:#ff7a001a;color:#ff7a00;font-weight:600}
       a.ep.cur small{color:#ff9a40}
-      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i,.eps,.eps.o,.tg svg{transition:none}.sc{scroll-behavior:auto}}
+      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i,.eps,.eps.o,.tg svg,.del{transition:none}.ask{animation:none}.sc{scroll-behavior:auto}}
     </style><aside id="h" aria-label="Son izlenenler"><h2>Son izlenenler<button class="x" aria-label="Listeyi kapat">${HIST_ICON('M15 18l-6-6 6-6')}</button></h2>
       <div class="list"></div></aside>
     <button class="n" aria-label="Son izlenenleri aç" aria-controls="h">${HIST_ICON('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2')}</button>`;
@@ -253,7 +280,25 @@
         a.querySelector('.e').textContent = x.e || 'Film';
         const row = { bar: a.querySelector('.bar i'), l: a.querySelector('.l'), cur };
         rows.set(x.k, row);
-        it.append(a);
+        const del = document.createElement('button');
+        del.className = 'del';
+        del.setAttribute('aria-label', 'Listeden sil');
+        del.innerHTML = HIST_ICON('M18 6L6 18M6 6l12 12');
+        del.onclick = () => {
+          if (it.querySelector('.ask')) return;
+          const q = document.createElement('div');
+          q.className = 'ask';
+          q.setAttribute('role', 'alertdialog');
+          q.setAttribute('aria-label', 'Listeden silinsin mi?');
+          q.innerHTML = '<span>Emin misiniz?</span><button class="no">Vazgeç</button><button class="yes">Sil</button>';
+          const [no, yes] = q.querySelectorAll('button');
+          no.onclick = () => { q.remove(); del.focus(); };
+          yes.onclick = () => histDelete(x.k);
+          q.onkeydown = (ev) => { if (ev.key === 'Escape') no.onclick(); };
+          it.append(q);
+          no.focus();
+        };
+        it.append(a, del);
         histTick(x, row);
         if (x.k.startsWith('/dizi/')) histSeries(it, x);
         list.append(it);

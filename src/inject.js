@@ -17,6 +17,12 @@
     return i >= 0 && v.slice(0, i) === LAUNCH ? v.slice(i + 1) : null; };
   const launchSet = (k, v) => localStorage.setItem(k, LAUNCH + '|' + v);
 
+  // The site's router swaps pages in place (pushState): the sidebar and the player's progress then stayed
+  // tied to the loaded page (a film saved twice, once with an episode). Every page change is a real load.
+  const push = history.pushState, to = (u) => u != null && new URL(u, location.href);
+  if (isTop) history.pushState = function (s, t, u) { const n = to(u);
+    return n && n.origin === location.origin && n.pathname !== location.pathname ? location.assign(n.href) : push.apply(this, arguments); };
+
   // Count every media byte the page's player downloads (MSE), and keep its buffers for quality switches.
   const sbs = new Set();
   let netBytes = 0;
@@ -463,12 +469,20 @@
         @keyframes in{from{opacity:0;transform:translateY(-8px)}}
         @media (prefers-reduced-motion:reduce){div{animation:none}}
       </style><div role="status"><button class="x" aria-label="Kapat">✕</button><b></b>
-        <p>Şu an v/*V*/ kullanıyorsun. Yeni sürümü indirip eskisinin yerine koyman yeterli, ayarların kalır.</p>
-        <button class="d">İndir</button></div>`;
+        <p>Şu an v/*V*/ kullanıyorsun. Güncelle: yeni sürüm eskisinin yerine yazılır ve uygulama yeniden açılır; ayarların ve listen kalır.</p>
+        <button class="d">Güncelle</button></div>`;
       r.querySelector('b').textContent = 'Yeni sürüm çıktı: v' + tag; // tag comes from the network: text, not HTML
       const close = () => { launchSet('hdxu', '-'); h.remove(); };
       r.querySelector('.x').onclick = close;
-      r.querySelector('.d').onclick = () => { window.ipc.postMessage('update'); close(); };
+      r.querySelector('.d').onclick = (ev) => {
+        launchSet('hdxu', '-');
+        histSave(true); // the app closes without a pagehide once the new version starts
+        window.ipc.postMessage('update');
+        ev.target.disabled = true;
+        ev.target.textContent = 'İndiriliyor…';
+        r.querySelector('p').textContent = 'Bitince uygulama kendiliğinden yeniden açılır. Olmazsa indirme sayfası tarayıcıda açılır.';
+        setTimeout(() => h.remove(), 60000);
+      };
       document.documentElement.appendChild(h);
     };
     if (launchGet('hdxu') !== null) window.addEventListener('load', showUpdate);

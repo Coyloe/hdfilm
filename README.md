@@ -26,8 +26,8 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 - **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
 - **Rapidrame öncelikli:** Film açılınca kaynak otomatik Rapidrame'ye geçer (birden fazla kalite sunar). Elle başka kaynak seçilebilir.
 - **Açılış ekranı:** Uygulama, Windows uygulamaları gibi sitenin kendi ikonuyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
-- **Son izlenenler:** Her sayfada solda, son izlenen film ve diziler en yenisi üstte listelenir: afiş, dizide kaldığın bölüm ve kalan süre; izlerken canlı güncellenir. Dizilerde önceki/sonraki bölüm düğmeleri ve kaldığın bölüme kayan, açılır bir bölüm listesi vardır. Liste kapatılınca sol kenarda bir çentik kalır. Kayıtlar `%APPDATA%\hdfilm\history.json` dosyasında saklanır.
-- **Güncelleme bildirimi:** Uygulama açılışta GitHub'daki son sürüme bakar. Daha yeni bir sürüm varsa sağ üstte bildirim çıkar, "İndir" sürüm sayfasını tarayıcıda açar.
+- **Son izlenenler:** Her sayfada solda, son izlenen film ve diziler en yenisi üstte listelenir: afiş, dizide kaldığın bölüm ve kalan süre; izlerken canlı güncellenir. Dizilerde önceki/sonraki bölüm düğmeleri ve kaldığın bölüme kayan, açılır bir bölüm listesi vardır. Kartın üstündeki ✕ ile bir film ya da dizi listeden silinir (önce "Emin misiniz?" diye sorar). Liste kapatılınca sol kenarda bir çentik kalır. Kayıtlar `%APPDATA%\hdfilm\history.json` dosyasında saklanır.
+- **Güncelleme bildirimi:** Uygulama açılışta GitHub'daki son sürüme bakar. Daha yeni bir sürüm varsa sağ üstte bildirim çıkar. "Güncelle" yeni sürümü indirir, eski exe'nin yerine yazar ve uygulamayı yeniden açar; eski dosya silinir. Exe'nin klasörüne yazılamıyorsa sürüm sayfası tarayıcıda açılır.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
 - **Oynatma hızı:** %50 ile %300 arası.

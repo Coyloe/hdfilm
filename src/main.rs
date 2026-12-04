@@ -22,12 +22,16 @@ enum Ui {
     ElementFullscreen(bool),
     /// F11 from the page.
     ToggleFullscreen,
+    /// The new version is in place and started: close this one.
+    Exit,
 }
 
 const BG: (u8, u8, u8, u8) = (20, 20, 20, 255); // matches the splash, so no white flash
 
 const URL: &str = "https://www.hdfilmcehennemi.nl/";
 const RELEASES: &str = "https://github.com/Coyloe/hdfilm/releases/latest";
+const DOWNLOAD: &str = "https://github.com/Coyloe/hdfilm/releases/latest/download/hdfilm.exe";
+const UPDATED: &str = "--updated";
 
 // Ad / popunder / tracker networks. Resolved to "not found" inside the browser's own DNS,
 // so their scripts, iframes and video ads never load: the biggest RAM and CPU saving.
@@ -162,21 +166,75 @@ fn watch_element_fullscreen(webview: &WebView, proxy: EventLoopProxy<Ui>) {
     let _ = unsafe { webview.webview().add_ContainsFullScreenElementChanged(&handler, &mut token) };
 }
 
+/// Replaces this exe with the latest release and starts it. A running exe can be renamed but not
+/// overwritten: exe -> exe.old (deleted by the new one), download -> exe. Err: nothing was replaced.
+fn self_update() -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    let exe = std::env::current_exe()?;
+    let (new, old) = (exe.with_extension("exe.new"), exe.with_extension("exe.old"));
+    let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()));
+    let ok = Command::new(root.join(r"System32\curl.exe"))
+        .args(["-fsSL", "--max-time", "600", "-o"])
+        .arg(&new)
+        .arg(DOWNLOAD)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: no console flash
+        .status()?
+        .success();
+    let bytes = std::fs::read(&new).unwrap_or_default();
+    if !ok || bytes.len() < 100_000 || !bytes.starts_with(b"MZ") {
+        let _ = std::fs::remove_file(&new);
+        return Err(std::io::Error::other("download"));
+    }
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(&exe, &old)?;
+    if let Err(e) = std::fs::rename(&new, &exe) {
+        let _ = std::fs::rename(&old, &exe);
+        return Err(e);
+    }
+    Command::new(&exe).arg(UPDATED).spawn()?;
+    Ok(())
+}
+
+/// After an update: deletes the previous exe once its process has exited.
+fn remove_old_exe() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    let old = exe.with_extension("exe.old");
+    std::thread::spawn(move || {
+        for _ in 0..30 {
+            if !old.exists() || std::fs::remove_file(&old).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    });
+}
+
 /// One window only: a second start brings the running window to the front and exits.
 /// Two windows overwrote each other's history and could keep playing behind each other.
+/// Started by an update: waits (up to 10 s) for the old version to close instead.
 fn already_running() -> bool {
     use windows::{
         Win32::{
-            Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+            Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError},
             System::Threading::CreateMutexW,
             UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow},
         },
         core::{PCWSTR, w},
     };
+    let updated = std::env::args().any(|a| a == UPDATED);
     unsafe {
-        // The handle stays open for the life of the process; that is the lock.
-        if CreateMutexW(None, false, w!("Local\\hdfilm-single-instance")).is_err() || GetLastError() != ERROR_ALREADY_EXISTS {
-            return false;
+        for _ in 0..40 {
+            // The handle stays open for the life of the process; that is the lock.
+            let Ok(h) = CreateMutexW(None, false, w!("Local\\hdfilm-single-instance")) else { return false };
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return false;
+            }
+            if !updated {
+                break;
+            }
+            let _ = CloseHandle(h); // ours would keep the mutex alive after the old one exits
+            std::thread::sleep(std::time::Duration::from_millis(250));
         }
         if let Ok(h) = FindWindowW(PCWSTR::null(), w!("HDFilm")) {
             if IsIconic(h).as_bool() {
@@ -192,6 +250,7 @@ fn main() -> wry::Result<()> {
     if already_running() {
         return Ok(());
     }
+    remove_old_exe();
     let path = settings_path();
     let history = path.with_file_name("history.json");
     let mut saved = std::fs::read_to_string(&history).unwrap_or_default();
@@ -212,6 +271,7 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let ipc_proxy = event_loop.create_proxy();
+    let update_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("HDFilm")
         .with_theme(Some(Theme::Dark))
@@ -239,8 +299,13 @@ fn main() -> wry::Result<()> {
                     let _ = std::fs::write(&history, h);
                 }
             } else if body == "update" {
-                // Fixed URL, never one from the page: opens the download page in the default browser.
-                let _ = std::process::Command::new("explorer").arg(RELEASES).spawn();
+                // Fixed URLs, never one from the page. If the exe can't be replaced (offline, no write
+                // access to its folder): the download page in the default browser instead.
+                let proxy = update_proxy.clone();
+                std::thread::spawn(move || match self_update() {
+                    Ok(()) => drop(proxy.send_event(Ui::Exit)),
+                    Err(_) => drop(std::process::Command::new("explorer").arg(RELEASES).spawn()),
+                });
             }
         })
         .with_navigation_handler(|url| allowed(&url))
@@ -257,6 +322,7 @@ fn main() -> wry::Result<()> {
         match event {
             Event::UserEvent(Ui::ElementFullscreen(on)) => element_fs = on,
             Event::UserEvent(Ui::ToggleFullscreen) => user_fs = !user_fs,
+            Event::UserEvent(Ui::Exit) => *control_flow = ControlFlow::Exit,
             // Minimized: hide the webview (pages get visibilitychange -> "pause when minimized")
             // and let WebView2 trim memory; restored: visible and full speed again.
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } if window.is_minimized() != minimized => {
