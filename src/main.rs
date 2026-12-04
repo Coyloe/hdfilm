@@ -102,6 +102,26 @@ fn settings_path() -> PathBuf {
     dir.join("settings.txt")
 }
 
+/// Untrusted text (history file) -> a JS string literal: the page JSON.parses it, it never runs as code.
+fn js_string(s: &str) -> String {
+    let mut o = String::with_capacity(s.len() + 2);
+    o.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 || c == '<' || c == '\u{2028}' || c == '\u{2029}' => {
+                o.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+const HISTORY_MAX: usize = 32 * 1024;
+
 /// WebView2 profile (cookies, cache). Its default is a "<exe>.WebView2" folder next to the exe,
 /// e.g. in Downloads; keep it in %LOCALAPPDATA%\hdfilm instead (per-user, no admin needed).
 fn data_dir() -> PathBuf {
@@ -144,11 +164,18 @@ fn watch_element_fullscreen(webview: &WebView, proxy: EventLoopProxy<Ui>) {
 
 fn main() -> wry::Result<()> {
     let path = settings_path();
+    let history = path.with_file_name("history.json");
+    let mut saved = std::fs::read_to_string(&history).unwrap_or_default();
+    if saved.len() > HISTORY_MAX {
+        saved.clear();
+    }
     let settings = parse_settings(&std::fs::read_to_string(&path).unwrap_or_default());
     let script = include_str!("inject.js")
         .replace("/*S*/", &settings)
         .replace("/*CSS*/", include_str!("panel.css"))
         .replace("/*UP*/", include_str!("upscale.js"))
+        .replace("/*HIST*/", include_str!("history.js"))
+        .replace("'/*H*/'", &js_string(&saved))
         .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")))
         .replace("/*V*/", env!("CARGO_PKG_VERSION"))
         .replace("/*L*/", &launch_id());
@@ -178,6 +205,10 @@ fn main() -> wry::Result<()> {
                 let _ = std::fs::write(&path, parse_settings(s));
             } else if body == "fs" {
                 let _ = ipc_proxy.send_event(Ui::ToggleFullscreen);
+            } else if let Some(h) = body.strip_prefix("h:") {
+                if h.len() <= HISTORY_MAX {
+                    let _ = std::fs::write(&history, h);
+                }
             } else if body == "update" {
                 // Fixed URL, never one from the page: opens the download page in the default browser.
                 let _ = std::process::Command::new("explorer").arg(RELEASES).spawn();
@@ -230,6 +261,13 @@ mod tests {
         assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0,0,0");
         assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,6,3,1");
         assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0,0,0");
+    }
+
+    #[test]
+    fn history_is_a_string_literal() {
+        assert_eq!(js_string(r#"[{"t":"a\b"}]"#), r#""[{\"t\":\"a\\b\"}]""#);
+        // a hostile file cannot close the literal or break the line
+        assert_eq!(js_string("\");alert(1)//\n\u{2028}</"), r#""\");alert(1)//\u000a\u2028\u003c/""#);
     }
 
     #[test]

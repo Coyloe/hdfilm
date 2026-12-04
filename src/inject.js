@@ -102,6 +102,7 @@
   }
 
   /*UP*/
+  /*HIST*/
 
   function video(v) {
     let b = S.br / 100, c = S.ct / 100, s = S.sat / 100;
@@ -182,13 +183,14 @@
       const avg = raw.reduce((a, b) => a + b, 0) / raw.length;
       hist.push(avg);
       if (hist.length > 40) hist.shift();
-      setLive({ w: v.videoWidth, h: v.videoHeight, mbps: (avg * 8) / 1e6, total: netBytes, hist: hist.slice(), on: avg > 0 });
+      setLive({ w: v.videoWidth, h: v.videoHeight, mbps: (avg * 8) / 1e6, total: netBytes, hist: hist.slice(), on: avg > 0,
+        pos: v.currentTime, dur: v.duration });
     }, 1000);
   }
   function setLive(L) {
     live = L;
     if (ui) ui.live();
-    if (!isTop) window.top.postMessage({ __hdxlive: L }, '*');
+    if (isTop) watched(L.pos, L.dur); else window.top.postMessage({ __hdxlive: L }, '*');
   }
 
   // Data saver: stop buffering while the window is minimized / hidden.
@@ -251,6 +253,7 @@
       live = { w: +L.w || 0, h: +L.h || 0, mbps: +L.mbps || 0, total: +L.total || 0, on: !!L.on,
         hist: Array.isArray(L.hist) ? L.hist.slice(-40).map(Number) : [] };
       ui && ui.live();
+      watched(+L.pos || 0, +L.dur || 0);
     }
     if (d.__hdxfs) window.ipc.postMessage('fs');
     if (d.__hdxf2 && ui) ui.toggle();
@@ -432,7 +435,7 @@
     };
     // Language tabs reveal another group: check again after a tab click.
     document.addEventListener('click', (e) => { if (e.isTrusted && !e.target.closest('.alternative-link')) setTimeout(preferRapid, 300); });
-    const mount = () => { ui = makeUI(true); place(); preferRapid(); };
+    const mount = () => { ui = makeUI(true); place(); preferRapid(); histBar(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();
 
