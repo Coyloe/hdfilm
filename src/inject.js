@@ -22,24 +22,25 @@
     };
   } catch (e) { /* no MSE in this frame */ }
 
+  // Rapidrame's player overlays a "VIP Sitemize Giriş" link to another site.
+  const noVip = document.createElement('style');
+  noVip.textContent = 'a.btn-vip{display:none!important}';
+  document.addEventListener('DOMContentLoaded', () => document.head.appendChild(noVip));
+
   // ---------- splash: app-style loading screen on the first page of a session ----------
   if (isTop && !sessionStorage.getItem('hdxs')) {
+    // Like a Windows app launch: the site's own icon on the window color, a progress ring under it.
     const sp = document.createElement('div');
     sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
-      :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;display:flex;
-        align-items:center;justify-content:center;transition:opacity .35s ease}
-      .c{display:flex;flex-direction:column;align-items:center;gap:18px;animation:in .5s cubic-bezier(.2,.8,.2,1) both}
-      .m{width:84px;height:84px;border-radius:22px;background:linear-gradient(135deg,#ff9a1f,#ff5a00);
-        display:grid;place-items:center;box-shadow:0 10px 40px #ff6a0040}
-      h1{margin:0;font:600 30px 'Segoe UI',sans-serif;color:#eee;letter-spacing:.02em}
-      h1 b{color:#ff7a00}
-      p{margin:-10px 0 0;font:13px 'Segoe UI',sans-serif;color:#777;letter-spacing:.08em;text-transform:uppercase}
-      .bar{width:180px;height:3px;border-radius:2px;background:#2a2a2a;overflow:hidden;margin-top:8px}
-      .bar i{display:block;width:40%;height:100%;border-radius:2px;background:#ff7a00;animation:ld 1.1s ease-in-out infinite}
-      @keyframes ld{from{transform:translateX(-100%)}to{transform:translateX(250%)}}
-      @keyframes in{from{opacity:0;transform:translateY(8px) scale(.96)}}
-    </style><div class="c"><div class="m"><svg width="38" height="38" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="#fff"/></svg></div>
-      <h1>HD<b>Film</b></h1><p>Masaüstü</p><div class="bar"><i></i></div></div>`;
+      :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;transition:opacity .25s ease}
+      img{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px;animation:in .45s cubic-bezier(.1,.9,.2,1) both}
+      svg{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:72px 0 0 -14px;animation:spin 1.6s linear infinite}
+      circle{fill:none;stroke:#ffffffb3;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:20 60;animation:arc 1.6s ease-in-out infinite}
+      @keyframes in{from{opacity:0;transform:scale(.92)}}
+      @keyframes spin{to{transform:rotate(360deg)}}
+      @keyframes arc{50%{stroke-dasharray:50 30}}
+      @media (prefers-reduced-motion:reduce){img,svg,circle{animation:none}}
+    </style><img alt="" src="data:image/png;base64,/*ICON*/"><svg viewBox="0 0 28 28" role="progressbar" aria-label="Yükleniyor"><circle cx="14" cy="14" r="12"/></svg>`;
     // Attach before the page paints anything (documentElement does not exist yet at injection time).
     const noBar = document.createElement('style');
     noBar.textContent = 'html{scrollbar-width:none}'; // hide the site's scrollbar behind the splash
@@ -52,7 +53,7 @@
       gone = true;
       if (done) sessionStorage.setItem('hdxs', '1');
       sp.style.opacity = '0';
-      setTimeout(() => { sp.remove(); noBar.remove(); }, 400);
+      setTimeout(() => { sp.remove(); noBar.remove(); }, 300);
     };
     document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => document.documentElement.appendChild(sp), 0); // stay above the settings UI

@@ -126,7 +126,8 @@ fn main() -> wry::Result<()> {
     let script = include_str!("inject.js")
         .replace("/*S*/", &settings)
         .replace("/*CSS*/", include_str!("panel.css"))
-        .replace("/*UP*/", include_str!("upscale.js"));
+        .replace("/*UP*/", include_str!("upscale.js"))
+        .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")));
 
     let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
     let proxy = event_loop.create_proxy();
