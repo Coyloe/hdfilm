@@ -28,11 +28,24 @@
   const histTitle = (s) => s.replace(/\s+/g, ' ').replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+\d+\. Sezon \d+\. Bölüm.*$/i, '')
     .replace(/\s+izle\s*$/i, '').replace(/\s+izle\s+/i, ' - ').trim();
   const histLeft = (x) => {
+    if (!x.dur) return 'Başlanmadı';
     const left = x.dur - x.pos;
     return x.pos / x.dur > 0.95 ? 'İzlendi' : left >= 3600
       ? `${Math.floor(left / 3600)} sa ${Math.round((left % 3600) / 60)} dk kaldı` : `${Math.max(1, Math.round(left / 60))} dk kaldı`;
   };
   let histRender = null, histTick = null, histDrawn = 0;
+  // Opening another episode of a series you watch makes it where you are, even before it plays
+  // (prev/next and the episode list then count from it).
+  function histVisit() {
+    const ser = location.pathname.match(/^(\/dizi\/[\w-]+\/)sezon-\d+\/bolum-[\w-]+\/$/);
+    const h1 = document.querySelector('h1');
+    const e = ser && h1 && H.find((x) => x.k === ser[1]);
+    const se = h1 && h1.textContent.match(/(\d+)\.\s*Sezon\s*(\d+)\.\s*Bölüm/i);
+    if (!e || !se || e.p === location.pathname) return; // !se: e.g. Cloudflare's check page at this URL
+    Object.assign(e, { p: location.pathname, e: `${se[1]}. Sezon ${se[2]}. Bölüm`, at: Date.now(), pos: 0, dur: 0 });
+    H = [e, ...H.filter((x) => x !== e)];
+    histSave(true);
+  }
   // Called with the playing video's position (top: from the player frame's live meter).
   function watched(pos, dur) {
     if (!(dur > 120 && isFinite(dur) && pos >= 10)) return; // a real film/episode, actually started
@@ -249,8 +262,8 @@
     histTick = (x, row = rows.get(x.k)) => {
       if (!row) return;
       histDrawn = Date.now();
-      row.bar.style.width = Math.min(100, (x.pos / x.dur) * 100) + '%';
-      row.l.textContent = row.cur ? 'Şimdi izleniyor · ' + histLeft(x) : histLeft(x);
+      row.bar.style.width = (x.dur ? Math.min(100, (x.pos / x.dur) * 100) : 0) + '%';
+      row.l.textContent = !row.cur ? histLeft(x) : x.dur ? 'Şimdi izleniyor · ' + histLeft(x) : 'Şu an bu bölümdesin';
     };
     histRender();
     // Content is centered at 1152px: keep 272px + a 16px gap free on the left (2*288 + 1152 = 1728),

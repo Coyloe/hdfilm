@@ -435,7 +435,7 @@
     };
     // Language tabs reveal another group: check again after a tab click.
     document.addEventListener('click', (e) => { if (e.isTrusted && !e.target.closest('.alternative-link')) setTimeout(preferRapid, 300); });
-    const mount = () => { ui = makeUI(true); place(); preferRapid(); histBar(); };
+    const mount = () => { ui = makeUI(true); place(); preferRapid(); histVisit(); histBar(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();
 
