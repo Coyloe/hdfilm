@@ -54,7 +54,7 @@ const SETTINGS: [(u16, u16, u16); 10] = [
     (0, 200, 100),   // sat
     (50, 300, 100),  // spd
     (0, 1, 0),       // cmp
-    (0, 7, 0),       // up (upscaler preset, 6 = AI via RTX VSR, 7 = AI via WebSR)
+    (0, 6, 0),       // up (upscaler preset, 6 = AI via RTX VSR)
     (0, 3, 0),       // q  (quality: auto, max, balanced, saver)
     (0, 1, 0),       // bg (pause when minimized)
 ];
@@ -126,11 +126,7 @@ fn main() -> wry::Result<()> {
     let script = include_str!("inject.js")
         .replace("/*S*/", &settings)
         .replace("/*CSS*/", include_str!("panel.css"))
-        .replace("/*UP*/", include_str!("upscale.js"))
-        // Vendored last, so nothing inside them is taken for a marker.
-        // weights/websr/cnn-m.bin of sb2702/websr v0.1.1 (sha256 f5d1c334...), base64-encoded
-        .replace("/*WSRW*/", include_str!("../vendor/websr/cnn-m.b64"))
-        .replace("/*WEBSR*/", include_str!("../vendor/websr/websr.js"));
+        .replace("/*UP*/", include_str!("upscale.js"));
 
     let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -200,7 +196,7 @@ mod tests {
     #[test]
     fn settings_clamped() {
         assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0,0,0");
-        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,7,3,1");
+        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,6,3,1");
         assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0,0,0");
     }
 

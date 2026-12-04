@@ -11,7 +11,7 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 - **Reklam ve izleyici engeli:** Reklam, popup reklam ve izleyici (analytics) domainleri tarayıcının kendi DNS'inde engellenir. Popup pencereler açılmaz. Ana pencere sitenin dışına yönlendirilemez.
 - **Upscaler:** İki tür upscaler var. Hiçbiri filmin renk tonunu, doygunluğunu ya da kontrastını değiştirmez.
   - **Klasik:** Görüntüyü Catmull-Rom ile büyütür ve AMD'nin CAS yöntemine benzer bir filtreyle keskinleştirir. Her preset 480p, 720p ve 1080p için ayrı ayarlanmıştır ve oynayan çözünürlüğe göre kendini otomatik ayarlar: düşük çözünürlükte daha az keskinleştirir, daha çok temizler.
-  - **AI:** Yapay zekâ ile 2 kat büyütür. Düşük çözünürlükte en iyi sonucu verir.
+  - **AI (NVIDIA RTX):** Düşük çözünürlükte en iyi sonucu verir.
 
   | Preset | Ne yapar |
   |---|---|
@@ -21,7 +21,6 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
   | Animasyon | Düz renk alanlarını temizler, çizgileri belirginleştirir |
   | Eski film | Düşük kaliteli kaynaklar için güçlü gürültü temizleme |
   | AI (NVIDIA RTX) | NVIDIA'nın kendi yapay zekâ upscaler'ı (RTX Video Super Resolution). RTX ekran kartı ve NVIDIA App'te "RTX Video Süper Çözünürlük" açık olmalı. Bu modda görüntü ayarları uygulanmaz. |
-  | AI (tüm kartlar) | [WebSR](https://github.com/sb2702/websr) yapay zekâ modeli (WebGPU). Her ekran kartında çalışır. Kart yetişemezse önce işlediği görüntüyü küçültür, yine yetişemezse kendini kapatır. |
 
 - **Kalite ve veri tasarrufu:** Sitenin kendi player'ına kalite seçtirir: Otomatik, En yüksek, Dengeli (720p ve altı), Tasarruf (en az veri). Seçim ~2 saniyede uygulanır. **Yalnızca birden fazla kalite sunan kaynaklarda çalışır (ör. Rapidrame).** Tek kalite sunan kaynaklarda panel bunu söyler. "Küçültünce duraklat", pencere küçültülünce videoyu durdurur ve gereksiz indirmeyi keser.
 - **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
@@ -70,15 +69,12 @@ cargo build --release
 | `src/main.rs` | Pencere, WebView2, reklam engeli, tam ekran, ayarların kaydı |
 | `src/inject.js` | Sayfaya enjekte edilen ayarlar paneli, upscaler (WebGL), ses işleme, kalite ve canlı veri ölçümü |
 | `src/panel.css` | Ayarlar panelinin stili |
-| `src/upscale.js` | Klasik upscaler (WebGL) ve AI upscaler (WebSR) |
-| `vendor/websr/` | WebSR kütüphanesi ve model ağırlıkları (MIT, sb2702/websr v0.1.1) |
+| `src/upscale.js` | Klasik upscaler (WebGL) |
 | `build.rs` | Uygulama ikonunu exe'ye gömer |
 
 ## Notlar
 
 - Upscaler, ses yükseltme ve ses dengeleyici yalnızca player videoyu engelsiz yüklediğinde çalışır. Video başka bir sunucudan izinsiz yükleniyorsa bu özellikler kendini kapatır ve video normal oynar.
 - Videonun geç açılması genelde sitenin video sunucularından (CDN) kaynaklanır. Takılırsa ↻ ile yenileyin.
-
-AI upscaler [WebSR](https://github.com/sb2702/websr) (MIT, Sam Bhattacharyya) kullanır.
 
 Bu proje resmi değildir ve site ile bir bağlantısı yoktur.

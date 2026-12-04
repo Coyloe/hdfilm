@@ -273,7 +273,7 @@
     ['spd', 'Oynatma hızı', 50, 300, 25],
   ];
   const TOGGLES = [['hdr', 'Sahte HDR'], ['cmp', 'Ses dengeleyici'], ['bg', 'Küçültünce duraklat']];
-  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film', 'AI (NVIDIA RTX)', 'AI (tüm kartlar)'];
+  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film', 'AI (NVIDIA RTX)'];
   // RTX Video Super Resolution needs an RTX card; WebGL names the GPU the page renders on.
   const hasRTX = () => {
     try {
@@ -284,13 +284,14 @@
     } catch (e) { return false; }
   };
   // [label, hint] per quality mode
-  const QN = [['Otomatik', 'İnternetine göre'], ['En yüksek', 'En net görüntü'], ['Dengeli', '720p ve altı'], ['Tasarruf', 'En az veri']];
+  const QN = [['Otomatik', 'Player internet hızına göre seçer.'], ['En yüksek', 'Her zaman en net kalite.'],
+    ['Dengeli', '720p ve altı, daha az veri.'], ['Tasarruf', 'En düşük kalite, en az veri.']];
   const css = `/*CSS*/`;
   const ICON = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
   const row = ([k, t, a, b, st]) =>
-    `<label><span class="r">${t}<b id="v_${k}"></b></span><input type="range" id="${k}" min="${a}" max="${b}" step="${st}"></label>`;
-  const tog = ([k, t]) => `<div class="t">${t}<input type="checkbox" id="${k}"></div>`;
+    `<label class="s"><span>${t}<b id="v_${k}"></b></span><input type="range" id="${k}" min="${a}" max="${b}" step="${st}"></label>`;
+  const tog = ([k, t]) => `<label class="t">${t}<input type="checkbox" role="switch" id="${k}"></label>`;
 
   function makeUI(withReload) {
     const host = document.createElement('div');
@@ -298,19 +299,22 @@
     root.innerHTML = `<style>${css}</style>
       ${withReload ? `<button class="f rl" title="Yenile">${ICON('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>')}</button>` : ''}
       <button class="f g" title="Ayarlar (F2)">${ICON(GEAR)}</button>
-      <div class="p"><h3>Ayarlar</h3>
-      <h4>Kalite</h4><div class="q">${QN.map(([n, h], i) => `<button data-q="${i}">${n}<span>${h}</span></button>`).join('')}</div>
-      <div class="qn"></div>
-      <div class="lv"><div class="lh"><span class="d"></span><b>CANLI</b><span class="st"></span><span class="r"></span></div>
-        <div class="lb"><svg class="sp" viewBox="0 0 38 30" preserveAspectRatio="none"><g><polygon/><polyline/></g></svg>
-        <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
-        <div class="e">Video oynayınca gerçek indirilen veri burada canlı görünür.</div></div>
-      ${tog(TOGGLES[2])}
-      <h4>Upscaler</h4><div class="u">${UPN.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><div class="qn un"></div>
-      <h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}
-      <h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}
-      <h4>Oynatma</h4>${row(ROWS[4])}
-      <button class="x">Sıfırla</button><small>F2 ayarlar · F11 tam ekran</small></div>`;
+      <div class="p" role="dialog" aria-label="Ayarlar"><header><h3>Ayarlar</h3><button class="x">Sıfırla</button></header>
+      <section><h4>Kalite</h4>
+        <div class="q" role="radiogroup">${QN.map(([n], i) => `<button data-q="${i}" role="radio">${n}</button>`).join('')}</div>
+        <p class="qn"></p>
+        <div class="lv"><div class="lh"><span class="d"></span>Canlı<span class="st"></span><span class="rs"></span></div>
+          <div class="lb"><svg class="sp" viewBox="0 0 38 30" preserveAspectRatio="none"><g><polygon/><polyline/></g></svg>
+          <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
+          <p class="e">Video oynayınca indirilen veri burada canlı görünür.</p></div>
+        ${tog(TOGGLES[2])}</section>
+      <section><h4>Upscaler</h4>
+        <div class="u" role="radiogroup">${UPN.map((n, i) => `<button data-u="${i}" role="radio">${n}</button>`).join('')}</div>
+        <p class="qn un"></p></section>
+      <section><h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}</section>
+      <section><h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}</section>
+      <section><h4>Oynatma</h4>${row(ROWS[4])}</section>
+      <footer><kbd>F2</kbd> paneli açar, <kbd>F11</kbd> tam ekran yapar</footer></div>`;
     const panel = root.querySelector('.p');
     const gear = root.querySelector('.g');
     const ub = [...root.querySelectorAll('.u button')];
@@ -322,19 +326,23 @@
     const lv = root.querySelector('.lv');
     const $ = (c) => root.querySelector(c);
     const sync = () => {
-      ROWS.forEach(([k]) => { root.getElementById(k).value = S[k]; root.getElementById('v_' + k).textContent = S[k] + '%'; });
+      ROWS.forEach(([k, , a, b]) => {
+        const el = root.getElementById(k);
+        el.value = S[k];
+        el.style.setProperty('--p', ((S[k] - a) / (b - a)) * 100 + '%'); // filled part of the track
+        root.getElementById('v_' + k).textContent = S[k] + '%';
+      });
       TOGGLES.forEach(([k]) => { root.getElementById(k).checked = !!S[k]; });
-      ub.forEach((b) => b.classList.toggle('on', +b.dataset.u === S.up));
-      qb.forEach((b) => b.classList.toggle('on', +b.dataset.q === S.q));
+      ub.forEach((b) => { b.classList.toggle('on', +b.dataset.u === S.up); b.setAttribute('aria-checked', +b.dataset.u === S.up); });
+      qb.forEach((b) => { b.classList.toggle('on', +b.dataset.q === S.q); b.setAttribute('aria-checked', +b.dataset.q === S.q); });
       qbox.classList.toggle('off', qLevels === 1);
       ub[6].classList.toggle('off', !RTX);
       un.innerHTML = S.up === 6 ? (RTX ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
-          : 'Bu ekran kartı RTX değil. <b>AI (tüm kartlar)</b> seçeneğini kullanın.')
-        : S.up === 7 ? 'Yapay zekâ (WebSR) görüntüyü 2 kat büyütür, her ekran kartında çalışır. Dizüstünde pil tüketimi artar.'
+          : 'AI modu <b>NVIDIA RTX</b> ekran kartı ister.')
         : S.up ? 'Klasik upscaler, videonun çözünürlüğüne göre kendini ayarlar: düşük çözünürlükte daha az keskinleştirir.' : '';
-      qn.innerHTML = qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var. Seçim ~2 sn içinde uygulanır.`
+      qn.innerHTML = QN[S.q][1] + ' ' + (qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var, seçim yaklaşık 2 saniyede uygulanır.`
         : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
-        : 'Kalite seçimi yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.';
+        : 'Yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.');
       renderLive();
     };
     // Live meter: only touches the DOM while the panel is open.
@@ -345,8 +353,8 @@
       $('.lb').style.display = live ? '' : 'none';
       $('.e').style.display = live ? 'none' : '';
       $('.st').textContent = live ? (live.on ? 'indiriyor' : 'beklemede') : '';
-      if (!live) { $('.r').textContent = ''; return; }
-      $('.r').textContent = `${resName(live.w, live.h)} · ${live.w}×${live.h}`;
+      if (!live) { $('.rs').textContent = ''; return; }
+      $('.rs').innerHTML = `<b>${resName(live.w, live.h)}</b> ${live.w}×${live.h}`;
       $('.mb').textContent = live.mbps.toFixed(1);
       $('.gb').textContent = `~${(live.mbps * 0.45).toFixed(1)} GB/saat`;
       const mb = live.total / 1e6;

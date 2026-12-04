@@ -51,7 +51,6 @@
     const u = ups.get(v);
     if (!u) return;
     u.dead = 1; u.ro.disconnect(); u.cv.remove(); ups.delete(v);
-    if (u.sr) u.sr.destroy().catch(() => {});
     v.style.opacity = '';
   }
   // Canvas laid exactly over the video's picture (object-fit: contain).
@@ -119,58 +118,6 @@
     draw();
   }
 
-  // ---------- AI upscaler for any GPU: WebSR (MIT, github.com/sb2702/websr), a WebGPU CNN ----------
-  // websr/cnn-m won an A/B on film frames against Anime4K's real-life retrain: crisper edges, no painterly look.
-  let WSR; // the bundle is only evaluated the first time AI mode runs in a frame
-  const websr = () => WSR !== undefined ? WSR : (WSR = (function () {
-    // UMD bundle: hide the page's module systems so it exports onto this local `self`.
-    // shortcut: the bundle also sets globalThis.context in the player frame; harmless unless a player uses that name.
-    const self = {}, exports = undefined, module = undefined, define = undefined;
-    /*WEBSR*/
-    ;return self.WebSR;
-  })());
-  async function aiStart(v) {
-    if (ups.has(v) || v.__aiFail || !v.parentNode || !navigator.gpu) return;
-    const cv = document.createElement('canvas');
-    const u = overlay(v, cv, () => {}); // WebSR sizes the canvas to 2x the source itself
-    u.ai = 1;
-    try {
-      const W = websr(), gpu = await W.initWebGPU();
-      if (!gpu) throw 0;
-      if (u.dead) return void gpu.destroy();
-      const weights = W.parseBinaryWeights(Uint8Array.from(atob('/*WSRW*/'), (c) => c.charCodeAt(0)).buffer);
-      u.sr = new W({ network_name: 'websr/cnn-m', weights, gpu, canvas: cv });
-    } catch (e) { v.__aiFail = 1; upStop(v); return; }
-    // Weak GPUs: when we render under 80% of the frames the video presents, process a smaller
-    // input (x0.75, then x0.5); still too slow -> give up and show the plain video.
-    let base = -1, done = 0, scale = 1;
-    const draw = async (now, meta) => {
-      if (u.dead) return;
-      if (document.fullscreenElement === v) v.style.opacity = '';
-      else if (v.videoWidth) {
-        try { await u.sr.render(v); } catch (e) { v.__aiFail = 1; upStop(v); return; } // e.g. cross-origin video
-        if (u.dead) return;
-        v.style.opacity = '0';
-        done++;
-      }
-      if (meta && !v.paused) {
-        if (base < 0) { base = meta.presentedFrames; done = 0; }
-        else if (meta.presentedFrames - base >= 120) {
-          if (done / (meta.presentedFrames - base) < 0.8) {
-            if (scale <= 0.5) { v.__aiFail = 1; upStop(v); return; }
-            u.sr.setInputScale(1 / (scale -= 0.25)); // k shrinks the source by 1/k
-          }
-          base = meta.presentedFrames; done = 0;
-        }
-      }
-      next(v, draw);
-    };
-    draw();
-  }
-
   function upscale(v) {
-    const mode = S.up === 7 ? 'ai' : S.up && S.up < 6 ? 'classic' : '';
-    const u = ups.get(v);
-    if (u && (u.ai ? 'ai' : 'classic') !== mode) upStop(v);
-    if (mode === 'ai') aiStart(v); else if (mode) upStart(v);
+    if (S.up && S.up < 6) upStart(v); else upStop(v); // 6 (RTX) needs the plain video
   }
