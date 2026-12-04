@@ -38,7 +38,7 @@
 
   // Sidebar on the home page, in the left margin; the page shifts right when the margin is too narrow.
   function histBar() {
-    if (location.pathname !== '/' || !H.length) return;
+    if (location.pathname !== '/') return;
     const host = document.createElement('div');
     const r = host.attachShadow({ mode: 'closed' });
     r.innerHTML = `<style>
@@ -58,10 +58,12 @@
       .bar{height:3px;margin-top:8px;border-radius:2px;background:#ffffff1f;overflow:hidden}
       .bar i{display:block;height:100%;background:#ff7a00}
       .l{margin-top:4px;color:#8a8a8a;font-size:11.5px}
+      p{margin:0 4px;color:#8a8a8a}
       @keyframes in{from{opacity:0;transform:translateX(-12px)}}
       @media (prefers-reduced-motion:reduce){aside,.i{animation:none;transition:none}}
     </style><aside aria-label="Son izlenenler"><h2>Son izlenenler</h2></aside>`;
     const aside = r.querySelector('aside');
+    if (!H.length) aside.insertAdjacentHTML('beforeend', '<p>Henüz bir şey izlemedin. İzlediğin film ve diziler, kaldığın yerle birlikte burada görünür.</p>');
     for (const x of H.slice(0, 12)) {
       const a = document.createElement('a');
       a.href = location.origin + x.p;
