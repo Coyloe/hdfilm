@@ -2,6 +2,8 @@
 // settings reach cross-origin iframes via postMessage.
 (() => {
   if (window.__hdx) return;
+  // Cloudflare's human check (its iframe) must see an untouched browser, or it can keep re-asking.
+  if (/(^|\.)cloudflare\.com$/.test(location.hostname)) return;
   window.__hdx = 1;
   const K = ['vol', 'hdr', 'br', 'ct', 'sat', 'spd', 'cmp', 'up', 'q', 'bg'];
   const DEF = [100, 0, 100, 100, 100, 100, 0, 0, 0, 0];
@@ -33,14 +35,17 @@
     const sp = document.createElement('div');
     sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
       :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;transition:opacity .25s ease}
-      img{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px;animation:in .45s cubic-bezier(.1,.9,.2,1) both}
+      canvas{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px;animation:in .45s cubic-bezier(.1,.9,.2,1) both}
       svg{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:72px 0 0 -14px;animation:spin 1.6s linear infinite}
       circle{fill:none;stroke:#ffffffb3;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:20 60;animation:arc 1.6s ease-in-out infinite}
       @keyframes in{from{opacity:0;transform:scale(.92)}}
       @keyframes spin{to{transform:rotate(360deg)}}
       @keyframes arc{50%{stroke-dasharray:50 30}}
-      @media (prefers-reduced-motion:reduce){img,svg,circle{animation:none}}
-    </style><img alt="" src="data:image/png;base64,/*ICON*/"><svg viewBox="0 0 28 28" role="progressbar" aria-label="Yükleniyor"><circle cx="14" cy="14" r="12"/></svg>`;
+      @media (prefers-reduced-motion:reduce){canvas,svg,circle{animation:none}}
+    </style><canvas width="192" height="192"></canvas><svg viewBox="0 0 28 28" role="progressbar" aria-label="Yükleniyor"><circle cx="14" cy="14" r="12"/></svg>`;
+    // Drawn on a canvas, not an <img>: Cloudflare's check page forbids data: images (CSP), a decoded Blob is not a fetch.
+    createImageBitmap(new Blob([Uint8Array.from(atob('/*ICON*/'), (c) => c.charCodeAt(0))], { type: 'image/png' }))
+      .then((b) => sp.shadowRoot.querySelector('canvas').getContext('2d').drawImage(b, 0, 0), () => {});
     // Attach before the page paints anything (documentElement does not exist yet at injection time).
     const noBar = document.createElement('style');
     noBar.textContent = 'html{scrollbar-width:none}'; // hide the site's scrollbar behind the splash
@@ -57,11 +62,13 @@
     };
     document.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => document.documentElement.appendChild(sp), 0); // stay above the settings UI
-      if (challenge()) setTimeout(() => hide(false), 5000); // let the user see a check that needs a click
+      // Cloudflare's check runs behind the splash; it reloads into the site when passed. Still here after
+      // 10 s means it wants a click, so step aside.
+      if (challenge()) setTimeout(() => hide(false), 10000);
       else setTimeout(() => hide(true), 1500); // don't wait for every poster image
     });
     window.addEventListener('load', () => { if (!challenge()) hide(true); });
-    setTimeout(() => hide(false), 12000);
+    setTimeout(() => { if (!challenge()) hide(false); }, 12000);
   }
 
   // ---------- audio: boost + compressor (only hooked once needed) ----------
