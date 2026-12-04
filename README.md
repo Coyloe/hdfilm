@@ -3,7 +3,7 @@
 HDFilmCehennemi'yi tek tıkla açan, Rust ile yazılmış hafif bir Windows masaüstü uygulaması.
 Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses ve görüntü ayarları ekler.
 
-![Ayarlar paneli](docs/ayarlar.png)
+<img src="assets/splash.png" width="160" alt="HDFilm logosu">
 
 ## Özellikler
 
