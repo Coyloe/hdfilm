@@ -162,7 +162,36 @@ fn watch_element_fullscreen(webview: &WebView, proxy: EventLoopProxy<Ui>) {
     let _ = unsafe { webview.webview().add_ContainsFullScreenElementChanged(&handler, &mut token) };
 }
 
+/// One window only: a second start brings the running window to the front and exits.
+/// Two windows overwrote each other's history and could keep playing behind each other.
+fn already_running() -> bool {
+    use windows::{
+        Win32::{
+            Foundation::{ERROR_ALREADY_EXISTS, GetLastError},
+            System::Threading::CreateMutexW,
+            UI::WindowsAndMessaging::{FindWindowW, IsIconic, SW_RESTORE, SetForegroundWindow, ShowWindow},
+        },
+        core::{PCWSTR, w},
+    };
+    unsafe {
+        // The handle stays open for the life of the process; that is the lock.
+        if CreateMutexW(None, false, w!("Local\\hdfilm-single-instance")).is_err() || GetLastError() != ERROR_ALREADY_EXISTS {
+            return false;
+        }
+        if let Ok(h) = FindWindowW(PCWSTR::null(), w!("HDFilm")) {
+            if IsIconic(h).as_bool() {
+                let _ = ShowWindow(h, SW_RESTORE);
+            }
+            let _ = SetForegroundWindow(h);
+        }
+    }
+    true
+}
+
 fn main() -> wry::Result<()> {
+    if already_running() {
+        return Ok(());
+    }
     let path = settings_path();
     let history = path.with_file_name("history.json");
     let mut saved = std::fs::read_to_string(&history).unwrap_or_default();
