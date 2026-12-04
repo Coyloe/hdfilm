@@ -162,16 +162,19 @@ fn main() -> wry::Result<()> {
     watch_element_fullscreen(&webview, proxy);
 
     // Window is fullscreen while the player is fullscreen or the user pressed F11.
-    let (mut element_fs, mut user_fs) = (false, false);
+    let (mut element_fs, mut user_fs, mut minimized) = (false, false, false);
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let before = element_fs || user_fs;
         match event {
             Event::UserEvent(Ui::ElementFullscreen(on)) => element_fs = on,
             Event::UserEvent(Ui::ToggleFullscreen) => user_fs = !user_fs,
-            // Minimized: let WebView2 trim memory; restored: full speed again.
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                let level = if window.is_minimized() { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal };
+            // Minimized: hide the webview (pages get visibilitychange -> "pause when minimized")
+            // and let WebView2 trim memory; restored: visible and full speed again.
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } if window.is_minimized() != minimized => {
+                minimized = !minimized;
+                let _ = webview.set_visible(!minimized);
+                let level = if minimized { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal };
                 let _ = webview.set_memory_usage_level(level);
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,

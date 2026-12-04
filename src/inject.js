@@ -115,16 +115,20 @@
   // q: 0 auto (player decides), 1 highest, 2 balanced (<=720p), 3 data saver (lowest)
   const resName = (w, h) => (w >= 1800 ? '1080p' : w >= 1200 ? '720p' : w >= 960 ? '540p' : w >= 800 ? '480p' : h + 'p');
   let qLevels = -1; // real quality levels of the current source (-1: no player seen yet)
-  // Drop the already-downloaded seconds ahead so a new quality shows in ~2 s instead of ~30 s.
+  // Switch right away: drop everything buffered from the playhead on, then seek in place so the
+  // player fetches the current segment in the new quality now (without the seek hls.js can stall).
   function flushAhead(v) {
     const list = [...sbs];
-    if (list.some((b) => { try { return b.updating; } catch (e) { return false; } })) return void setTimeout(() => flushAhead(v), 50);
-    const from = v.currentTime + 1;
+    const busy = () => list.some((b) => { try { return b.updating; } catch (e) { return false; } });
+    if (busy()) return void setTimeout(() => flushAhead(v), 20);
+    const from = v.currentTime;
     list.forEach((b) => {
       try {
         if (b.buffered.length && b.buffered.end(b.buffered.length - 1) > from) b.remove(from, Infinity);
       } catch (e) { sbs.delete(b); } // detached (old video)
     });
+    const seek = () => (busy() ? setTimeout(seek, 20) : (v.currentTime = from));
+    seek();
   }
   function quality() {
     let p;
@@ -348,7 +352,7 @@
       un.innerHTML = S.up === 6 ? (RTX ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
           : 'AI modu <b>NVIDIA RTX</b> ekran kartı ister.')
         : S.up ? 'Klasik upscaler, videonun çözünürlüğüne göre kendini ayarlar: düşük çözünürlükte daha az keskinleştirir.' : '';
-      qn.innerHTML = QN[S.q][1] + ' ' + (qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var, seçim yaklaşık 2 saniyede uygulanır.`
+      qn.innerHTML = QN[S.q][1] + ' ' + (qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var, seçim hemen uygulanır.`
         : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
         : 'Yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.');
       renderLive();
