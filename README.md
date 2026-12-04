@@ -7,7 +7,7 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 
 ## Özellikler
 
-- **Tek tık, hızlı açılış:** Windows'un kendi WebView2 motorunu kullanır. Uygulama yaklaşık 600 KB, içinde ayrı bir tarayıcı yok.
+- **Tek tık, hızlı açılış:** Windows'un kendi WebView2 motorunu kullanır. Uygulama yaklaşık 600 KB, içinde ayrı bir tarayıcı yok. Tek pencere çalışır: tekrar açınca açık olan pencere öne gelir.
 - **Reklam ve izleyici engeli:** Reklam, popup reklam ve izleyici (analytics) domainleri tarayıcının kendi DNS'inde engellenir. Popup pencereler açılmaz. Rapidrame player'ındaki "VIP Sitemize Giriş" bağlantısı gizlenir. Ana pencere sitenin dışına yönlendirilemez.
 - **Upscaler:** İki tür upscaler var. Hiçbiri filmin renk tonunu, doygunluğunu ya da kontrastını değiştirmez.
   - **Klasik:** Görüntüyü Catmull-Rom ile büyütür ve AMD'nin CAS yöntemine benzer bir filtreyle keskinleştirir. Her preset 480p, 720p ve 1080p için ayrı ayarlanmıştır ve oynayan çözünürlüğe göre kendini otomatik ayarlar: düşük çözünürlükte daha az keskinleştirir, daha çok temizler.
@@ -26,7 +26,7 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 - **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
 - **Rapidrame öncelikli:** Film açılınca kaynak otomatik Rapidrame'ye geçer (birden fazla kalite sunar). Elle başka kaynak seçilebilir.
 - **Açılış ekranı:** Uygulama, Windows uygulamaları gibi sitenin kendi ikonuyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
-- **Son izlenenler:** Ana sayfada solda, son izlenen film ve diziler en yenisi üstte listelenir: afiş, dizide kalınan bölüm ve kalan süre. Tıklayınca kaldığın film ya da bölüm açılır. Liste `%APPDATA%\hdfilm\history.json` dosyasında saklanır.
+- **Son izlenenler:** Her sayfada solda, son izlenen film ve diziler en yenisi üstte listelenir: afiş, dizide kaldığın bölüm ve kalan süre; izlerken canlı güncellenir. Dizilerde önceki/sonraki bölüm düğmeleri ve kaldığın bölüme kayan, açılır bir bölüm listesi vardır. Liste kapatılınca sol kenarda bir çentik kalır. Kayıtlar `%APPDATA%\hdfilm\history.json` dosyasında saklanır.
 - **Güncelleme bildirimi:** Uygulama açılışta GitHub'daki son sürüme bakar. Daha yeni bir sürüm varsa sağ üstte bildirim çıkar, "İndir" sürüm sayfasını tarayıcıda açar.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
