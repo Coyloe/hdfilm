@@ -18,9 +18,11 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
   | Dizi | Yayın sıkıştırmasından gelen bozulmaları temizler |
   | Animasyon | Düz renk alanlarını temizler, çizgileri belirginleştirir |
   | Eski film | Düşük kaliteli kaynaklar için güçlü gürültü temizleme |
+  | AI (NVIDIA RTX) | NVIDIA'nın yapay zekâ upscaler'ı (RTX Video Super Resolution). Düşük çözünürlükte en iyi sonuç. RTX ekran kartı ve NVIDIA App'te "RTX Video Süper Çözünürlük" açık olmalı. Bu modda görüntü ayarları uygulanmaz. |
 
 - **Kalite ve veri tasarrufu:** Sitenin kendi player'ına kalite seçtirir: Otomatik, En yüksek, Dengeli (720p ve altı), Tasarruf (en az veri). Seçim ~2 saniyede uygulanır. **Yalnızca birden fazla kalite sunan kaynaklarda çalışır (ör. Rapidrame).** Tek kalite sunan kaynaklarda panel bunu söyler. "Küçültünce duraklat", pencere küçültülünce videoyu durdurur ve gereksiz indirmeyi keser.
 - **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
+- **Rapidrame öncelikli:** Film açılınca kaynak otomatik Rapidrame'ye geçer (birden fazla kalite sunar). Elle başka kaynak seçilebilir.
 - **Açılış ekranı:** Uygulama site gibi değil, kendi yükleme ekranıyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.

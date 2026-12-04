@@ -54,7 +54,7 @@ const SETTINGS: [(u16, u16, u16); 10] = [
     (0, 200, 100),   // sat
     (50, 300, 100),  // spd
     (0, 1, 0),       // cmp
-    (0, 5, 0),       // up (upscaler preset)
+    (0, 6, 0),       // up (upscaler preset, 6 = AI / RTX VSR)
     (0, 3, 0),       // q  (quality: auto, max, balanced, saver)
     (0, 1, 0),       // bg (pause when minimized)
 ];
@@ -195,7 +195,7 @@ mod tests {
     #[test]
     fn settings_clamped() {
         assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0,0,0");
-        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,5,3,1");
+        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,6,3,1");
         assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0,0,0");
     }
 

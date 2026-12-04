@@ -180,10 +180,13 @@
     let b = S.br / 100, c = S.ct / 100, s = S.sat / 100;
     if (S.hdr) { b *= 1.05; c *= 1.18; s *= 1.3; }
     const f = b === 1 && c === 1 && s === 1 ? '' : `brightness(${b}) contrast(${c}) saturate(${s})`;
-    v.style.filter = f;
+    // up 6 = AI: leave the video untouched so the NVIDIA driver's RTX Video Super Resolution
+    // can upscale it; any CSS filter or our canvas takes the video off that path.
+    const ai = S.up === 6;
+    v.style.filter = ai ? '' : f;
     if (v.__spd !== S.spd) { v.playbackRate = S.spd / 100; v.__spd = S.spd; }
     audio(v);
-    if (S.up) upStart(v); else upStop(v);
+    if (S.up && !ai) upStart(v); else upStop(v);
     const u = ups.get(v);
     if (u) u.cv.style.filter = f;
   }
@@ -357,7 +360,16 @@
     ['spd', 'Oynatma hızı', 50, 300, 25],
   ];
   const TOGGLES = [['hdr', 'Sahte HDR'], ['cmp', 'Ses dengeleyici'], ['bg', 'Küçültünce duraklat']];
-  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film'];
+  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film', 'AI (NVIDIA RTX)'];
+  // RTX Video Super Resolution needs an RTX card; WebGL names the GPU the page renders on.
+  const hasRTX = () => {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const r = /RTX/i.test(gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL));
+      gl.getExtension('WEBGL_lose_context').loseContext();
+      return r;
+    } catch (e) { return false; }
+  };
   // [label, hint] per quality mode
   const QN = [['Otomatik', 'İnternetine göre'], ['En yüksek', 'En net görüntü'], ['Dengeli', '720p ve altı'], ['Tasarruf', 'En az veri']];
   const css = `/*CSS*/`;
@@ -381,7 +393,7 @@
         <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
         <div class="e">Video oynayınca gerçek indirilen veri burada canlı görünür.</div></div>
       ${tog(TOGGLES[2])}
-      <h4>Upscaler</h4><div class="u">${UPN.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div>
+      <h4>Upscaler</h4><div class="u">${UPN.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div><div class="qn un"></div>
       <h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}
       <h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}
       <h4>Oynatma</h4>${row(ROWS[4])}
@@ -392,6 +404,8 @@
     const qb = [...root.querySelectorAll('.q button')];
     const qn = root.querySelector('.qn');
     const qbox = root.querySelector('.q');
+    const un = root.querySelector('.un');
+    const RTX = hasRTX();
     const lv = root.querySelector('.lv');
     const $ = (c) => root.querySelector(c);
     const sync = () => {
@@ -400,6 +414,10 @@
       ub.forEach((b) => b.classList.toggle('on', +b.dataset.u === S.up));
       qb.forEach((b) => b.classList.toggle('on', +b.dataset.q === S.q));
       qbox.classList.toggle('off', qLevels === 1);
+      ub[6].classList.toggle('off', !RTX);
+      un.innerHTML = !RTX ? 'AI modu <b>NVIDIA RTX</b> ekran kartı ister.'
+        : S.up === 6 ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
+        : S.up ? 'Klasik upscaler. Düşük çözünürlükte AI modu daha iyi sonuç verir.' : '';
       qn.innerHTML = qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var. Seçim ~2 sn içinde uygulanır.`
         : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
         : 'Kalite seçimi yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.';
@@ -459,7 +477,22 @@
   }
 
   if (isTop) {
-    const mount = () => { ui = makeUI(true); place(); };
+    // Open films on Rapidrame (multi-quality) instead of Close; once per group, so a manual pick sticks.
+    // The page also has an inert decoy button, hence the inert/aria-hidden check.
+    // The site's click handlers may attach after us: retry until the click takes.
+    const preferRapid = (tries = 20) => {
+      let pending = false;
+      document.querySelectorAll('.alternative-links').forEach((g) => {
+        if (g.__hdxr || g.offsetParent === null) return;
+        const b = [...g.querySelectorAll('.alternative-link')].find((x) => /rapidrame/i.test(x.textContent) && !x.inert && x.getAttribute('aria-hidden') !== 'true');
+        if (b && b.dataset.active !== '1') b.click();
+        if (!b || b.dataset.active === '1') g.__hdxr = 1; else pending = true;
+      });
+      if (pending && tries) setTimeout(() => preferRapid(tries - 1), 300);
+    };
+    // Language tabs reveal another group: check again after a tab click.
+    document.addEventListener('click', (e) => { if (e.isTrusted && !e.target.closest('.alternative-link')) setTimeout(preferRapid, 300); });
+    const mount = () => { ui = makeUI(true); place(); preferRapid(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();
   }
