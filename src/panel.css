@@ -32,10 +32,11 @@ label{display:block;margin:9px 0 2px}
 input[type=range]{width:100%;accent-color:#ff7a00}
 .t{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:8px 10px;background:#2a2a2a;border-radius:8px}
 input[type=checkbox]{accent-color:#ff7a00;width:18px;height:18px}
-.u{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.u{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .u button{padding:7px 4px;border:1px solid #3a3a3a;border-radius:8px;background:#2a2a2a;color:#ddd;cursor:pointer;font:12px 'Segoe UI',sans-serif;transition:background .15s,border-color .15s}
 .u button:hover{border-color:#ff7a00}
-.u button[data-u="6"]{grid-column:1/-1}
+.u button{grid-column:span 2}
+.u button[data-u="6"],.u button[data-u="7"]{grid-column:span 3}
 .u button.off{opacity:.45}
 .un:empty{display:none}
 .u button.on{background:#ff7a00;border-color:#ff7a00;color:#1b1b1b;font-weight:600}

@@ -87,106 +87,19 @@
     if (ctx.state === 'suspended') ctx.resume();
   }
 
-  // ---------- upscaler: GPU bilinear scale + AMD-CAS style sharpening ----------
-  // s: sharpness, d: flat-area denoise, l: line darkening. Color-neutral: only luma
-  // detail is changed, hue/saturation/contrast of the film are left untouched.
-  const PRESETS = [
-    null,                         // 0 Kapalı
-    { s: 0.35, d: 0.15, l: 0.0 }, // 1 Film: natural, keeps grain
-    { s: 0.60, d: 0.05, l: 0.0 }, // 2 Aksiyon: crisp motion detail
-    { s: 0.45, d: 0.30, l: 0.0 }, // 3 Dizi: cleans streaming compression
-    { s: 0.80, d: 0.45, l: 0.2 }, // 4 Animasyon: clean flats, firmer lines
-    { s: 0.55, d: 0.60, l: 0.0 }, // 5 Eski / düşük kalite
-  ];
-  const VS = 'attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;uv.y=1.-uv.y;gl_Position=vec4(p,0.,1.);}';
-  const FS = `precision mediump float;uniform sampler2D t;uniform vec2 px;uniform vec4 P;varying vec2 uv;
-    float Y(vec3 c){return dot(c,vec3(.299,.587,.114));}
-    vec3 T(float x,float y){return texture2D(t,uv+px*vec2(x,y)).rgb;}
-    void main(){
-      vec3 a=T(-1.,-1.),b=T(0.,-1.),c=T(1.,-1.),d=T(-1.,0.),e=T(0.,0.),f=T(1.,0.),g=T(-1.,1.),h=T(0.,1.),i=T(1.,1.);
-      vec3 mn=min(min(min(d,e),min(f,b)),h),mx=max(max(max(d,e),max(f,b)),h);
-      mn+=min(mn,min(min(a,c),min(g,i)));mx+=max(mx,max(max(a,c),max(g,i)));
-      vec3 avg=(b+d+f+h+e*4.)*.125;
-      e=mix(e,avg,P.y*(1.-smoothstep(.04,.25,Y(mx)-Y(mn))));
-      vec3 amp=sqrt(clamp(min(mn,2.-mx)/max(mx,1e-4),0.,1.));
-      vec3 w=amp*(-1./mix(8.,5.,P.x));
-      vec3 o=((b+d+f+h)*w+e)/(1.+4.*w);
-      float dl=Y(o)-Y(e)-P.z*2.*max(Y(avg)-Y(e),0.);
-      gl_FragColor=vec4(clamp(e+dl,0.,1.),1.);
-    }`;
-  const ups = new WeakMap();
-  function upStop(v) {
-    const u = ups.get(v);
-    if (!u) return;
-    u.dead = 1; u.ro.disconnect(); u.cv.remove(); ups.delete(v);
-    v.style.opacity = '';
-  }
-  function upStart(v) {
-    if (ups.has(v) || v.__upFail || !v.parentNode) return;
-    const cv = document.createElement('canvas');
-    const gl = cv.getContext('webgl', { alpha: false, antialias: false, desynchronized: true, powerPreference: 'high-performance' });
-    if (!gl) { v.__upFail = 1; return; }
-    const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const pr = gl.createProgram();
-    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS));
-    gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { v.__upFail = 1; return; }
-    gl.useProgram(pr);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
-     [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]
-      .forEach(([k, val]) => gl.texParameteri(gl.TEXTURE_2D, k, val));
-    const uPx = gl.getUniformLocation(pr, 'px'), uP = gl.getUniformLocation(pr, 'P');
-    cv.style.cssText = 'position:absolute;pointer-events:none;margin:0;padding:0;border:0';
-    const z = getComputedStyle(v).zIndex;
-    if (z !== 'auto') cv.style.zIndex = z;
-    v.after(cv);
-    const u = { cv, dead: 0 };
-    const layout = () => {
-      const W = v.clientWidth, H = v.clientHeight, vr = v.videoWidth / v.videoHeight || W / H;
-      let w = W, h = H;
-      if (vr > W / H) h = W / vr; else w = H * vr; // object-fit: contain
-      Object.assign(cv.style, { left: v.offsetLeft + (W - w) / 2 + 'px', top: v.offsetTop + (H - h) / 2 + 'px', width: w + 'px', height: h + 'px' });
-      cv.width = Math.max(1, Math.round(w * devicePixelRatio));
-      cv.height = Math.max(1, Math.round(h * devicePixelRatio));
-      gl.viewport(0, 0, cv.width, cv.height);
-    };
-    u.ro = new ResizeObserver(layout); u.ro.observe(v);
-    const draw = () => {
-      if (u.dead) return;
-      const p = PRESETS[S.up];
-      // Fullscreen on the <video> itself hides the canvas: show the plain video then.
-      if (document.fullscreenElement === v) v.style.opacity = '';
-      else if (p && v.videoWidth) {
-        try {
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, v);
-        } catch (e) { v.__upFail = 1; upStop(v); return; } // cross-origin video: fall back silently
-        gl.uniform2f(uPx, 1 / v.videoWidth, 1 / v.videoHeight);
-        gl.uniform4f(uP, p.s, p.d, p.l, 0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        v.style.opacity = '0'; // video keeps decoding/audio; canvas shows the upscaled frame
-      }
-      v.requestVideoFrameCallback ? v.requestVideoFrameCallback(draw) : requestAnimationFrame(draw);
-    };
-    ups.set(v, u);
-    v.addEventListener('loadedmetadata', layout);
-    layout(); draw();
-  }
+  /*UP*/
 
   function video(v) {
     let b = S.br / 100, c = S.ct / 100, s = S.sat / 100;
     if (S.hdr) { b *= 1.05; c *= 1.18; s *= 1.3; }
     const f = b === 1 && c === 1 && s === 1 ? '' : `brightness(${b}) contrast(${c}) saturate(${s})`;
-    // up 6 = AI: leave the video untouched so the NVIDIA driver's RTX Video Super Resolution
+    // up 6 = AI (RTX): leave the video untouched so the NVIDIA driver's RTX Video Super Resolution
     // can upscale it; any CSS filter or our canvas takes the video off that path.
     const ai = S.up === 6;
     v.style.filter = ai ? '' : f;
     if (v.__spd !== S.spd) { v.playbackRate = S.spd / 100; v.__spd = S.spd; }
     audio(v);
-    if (S.up && !ai) upStart(v); else upStop(v);
+    upscale(v);
     const u = ups.get(v);
     if (u) u.cv.style.filter = f;
   }
@@ -360,7 +273,7 @@
     ['spd', 'Oynatma hızı', 50, 300, 25],
   ];
   const TOGGLES = [['hdr', 'Sahte HDR'], ['cmp', 'Ses dengeleyici'], ['bg', 'Küçültünce duraklat']];
-  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film', 'AI (NVIDIA RTX)'];
+  const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film', 'AI (NVIDIA RTX)', 'AI (tüm kartlar)'];
   // RTX Video Super Resolution needs an RTX card; WebGL names the GPU the page renders on.
   const hasRTX = () => {
     try {
@@ -415,9 +328,10 @@
       qb.forEach((b) => b.classList.toggle('on', +b.dataset.q === S.q));
       qbox.classList.toggle('off', qLevels === 1);
       ub[6].classList.toggle('off', !RTX);
-      un.innerHTML = !RTX ? 'AI modu <b>NVIDIA RTX</b> ekran kartı ister.'
-        : S.up === 6 ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
-        : S.up ? 'Klasik upscaler. Düşük çözünürlükte AI modu daha iyi sonuç verir.' : '';
+      un.innerHTML = S.up === 6 ? (RTX ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
+          : 'Bu ekran kartı RTX değil. <b>AI (tüm kartlar)</b> seçeneğini kullanın.')
+        : S.up === 7 ? 'Yapay zekâ (WebSR) görüntüyü 2 kat büyütür, her ekran kartında çalışır. Dizüstünde pil tüketimi artar.'
+        : S.up ? 'Klasik upscaler, videonun çözünürlüğüne göre kendini ayarlar: düşük çözünürlükte daha az keskinleştirir.' : '';
       qn.innerHTML = qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var. Seçim ~2 sn içinde uygulanır.`
         : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
         : 'Kalite seçimi yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.';
