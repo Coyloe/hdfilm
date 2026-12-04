@@ -27,7 +27,12 @@
   // the Turkish and original names: "Odyssey izle The Odyssey" -> "Odyssey - The Odyssey").
   const histTitle = (s) => s.replace(/\s+/g, ' ').replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+\d+\. Sezon \d+\. Bölüm.*$/i, '')
     .replace(/\s+izle\s*$/i, '').replace(/\s+izle\s+/i, ' - ').trim();
-  let histRender = null, histDrawn = 0;
+  const histLeft = (x) => {
+    const left = x.dur - x.pos;
+    return x.pos / x.dur > 0.95 ? 'İzlendi' : left >= 3600
+      ? `${Math.floor(left / 3600)} sa ${Math.round((left % 3600) / 60)} dk kaldı` : `${Math.max(1, Math.round(left / 60))} dk kaldı`;
+  };
+  let histRender = null, histTick = null, histDrawn = 0;
   // Called with the playing video's position (top: from the player frame's live meter).
   function watched(pos, dur) {
     if (!(dur > 120 && isFinite(dur) && pos >= 10)) return; // a real film/episode, actually started
@@ -39,7 +44,7 @@
     const se = h1.textContent.match(/(\d+)\.\s*Sezon\s*(\d+)\.\s*Bölüm/i) || (ser && [0, ser[2], ser[3]]);
     const k = ser ? ser[1] : location.pathname;
     let e = H.find((x) => x.k === k);
-    const fresh = !e || e.p !== location.pathname;
+    const fresh = !e || e.p !== location.pathname, moved = !H.length || H[0].k !== k;
     if (fresh) {
       const cover = document.querySelector('img[src*="/images/list/cover/"]');
       e = { k, p: location.pathname, t: histTitle(h1.textContent), e: se ? `${se[1]}. Sezon ${se[2]}. Bölüm` : '',
@@ -48,12 +53,102 @@
     Object.assign(e, { at: Date.now(), pos, dur });
     H = [e, ...H.filter((x) => x.k !== k)].slice(0, 20);
     histSave();
-    // Live in the sidebar: at once when it joins the list, then the progress every few seconds.
-    if (histRender && (fresh || Date.now() - histDrawn > 5000)) histRender();
+    // Live in the sidebar: rebuilt when it joins or moves to the top, otherwise only its progress (so open
+    // episode lists and their scroll stay put).
+    if (!histRender) return;
+    if (fresh || moved) histRender();
+    else if (Date.now() - histDrawn > 5000) histTick(e);
+  }
+
+  // Episodes of a series, read from its page (cached 6 h: new episodes come out weekly).
+  const EP_PATH = /^\/dizi\/[\w-]+\/sezon-\d+\/bolum-[\w-]+\/$/;
+  const epMem = {};
+  function histEpisodes(k) {
+    if (epMem[k]) return epMem[k];
+    let c = {};
+    try { c = JSON.parse(localStorage.getItem('hdxep') || '{}') || {}; } catch (e) { /* rebuilt below */ }
+    if (c[k] && Date.now() - c[k].t < 6 * 3600e3 && Array.isArray(c[k].l)) return (epMem[k] = Promise.resolve(c[k].l));
+    return (epMem[k] = fetch(location.origin + k).then((r) => (r.ok ? r.text() : Promise.reject())).then((html) => {
+      const d = new DOMParser().parseFromString(html, 'text/html');
+      const seen = new Set(), l = [];
+      for (const a of d.querySelectorAll(`a[href*="${k}sezon-"]`)) {
+        const p = new URL(a.getAttribute('href'), location.origin).pathname;
+        if (seen.has(p) || !EP_PATH.test(p)) continue;
+        seen.add(p);
+        const t = a.textContent.replace(/\s+/g, ' ');
+        const m = t.match(/(\d+)\.\s*Sezon\s*(\d+)\.\s*Bölüm/i) || p.match(/sezon-(\d+)\/bolum-(\d+)/);
+        if (m) l.push({ p, s: +m[1], n: +m[2], d: (t.match(/\d{1,2} [^\s\d]+ \d{4}/) || [''])[0] });
+      }
+      l.sort((a, b) => a.s - b.s || a.n - b.n);
+      const keep = { [k]: { t: Date.now(), l } }; // only series still in the history
+      for (const x of H) if (c[x.k] && x.k !== k) keep[x.k] = c[x.k];
+      try { localStorage.setItem('hdxep', JSON.stringify(keep)); } catch (e) { /* full: next time */ }
+      return l;
+    }).catch(() => { delete epMem[k]; return []; }));
   }
 
   const HIST_ICON = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+  const histOpen = new Set(); // series whose episode list is open on this page
+  // Prev/next buttons and a fold-out episode list under a series card.
+  function histSeries(it, x) {
+    const ctl = document.createElement('div');
+    ctl.className = 'ctl';
+    ctl.innerHTML = `<button class="pv" disabled aria-label="Önceki bölüm">${HIST_ICON('M15 18l-6-6 6-6')}</button>`
+      + `<button class="tg" aria-expanded="false">Bölümler${HIST_ICON('M6 9l6 6 6-6')}</button>`
+      + `<button class="nx" disabled aria-label="Sonraki bölüm">${HIST_ICON('M9 18l6-6-6-6')}</button>`;
+    const eps = document.createElement('div');
+    eps.className = 'eps';
+    eps.innerHTML = '<div><div class="sc" role="list"><p>Bölümler yükleniyor…</p></div></div>';
+    it.append(ctl, eps);
+    const [pv, tg, nx] = ctl.children, sc = eps.querySelector('.sc');
+    // Center the episode you are on; on open, glide there from the top.
+    const toCur = (smooth) => {
+      const c = sc.querySelector('.cur');
+      if (!c) return;
+      const top = c.offsetTop - sc.clientHeight / 2 + c.offsetHeight / 2;
+      if (!smooth) { sc.style.scrollBehavior = 'auto'; sc.scrollTop = top; sc.style.scrollBehavior = ''; return; }
+      sc.scrollTop = 0;
+      setTimeout(() => sc.scrollTo({ top, behavior: 'smooth' }), 140);
+    };
+    const open = (on, anim) => {
+      if (!anim) eps.classList.add('now');
+      eps.classList.toggle('o', on);
+      tg.setAttribute('aria-expanded', on);
+      if (on) { histOpen.add(x.k); toCur(anim); } else histOpen.delete(x.k);
+      if (!anim) requestAnimationFrame(() => eps.classList.remove('now'));
+    };
+    tg.onclick = () => open(!eps.classList.contains('o'), true);
+    histEpisodes(x.k).then((all) => {
+      const l = all.filter((e) => EP_PATH.test(e.p));
+      const se = x.e.match(/(\d+)\. Sezon (\d+)\. Bölüm/);
+      let i = l.findIndex((e) => e.p === x.p);
+      if (i < 0 && se) i = l.findIndex((e) => e.s === +se[1] && e.n === +se[2]);
+      const go = (b, e, label) => {
+        if (!e) return;
+        b.disabled = false;
+        b.title = `${label}: ${e.s}. Sezon ${e.n}. Bölüm`;
+        b.onclick = () => { location.href = location.origin + e.p; };
+      };
+      if (i >= 0) { go(pv, l[i - 1], 'Önceki'); go(nx, l[i + 1], 'Sonraki'); }
+      sc.textContent = '';
+      if (!l.length) sc.innerHTML = '<p>Bölüm listesi alınamadı.</p>';
+      let season = 0;
+      l.forEach((e, j) => {
+        if (e.s !== season) { season = e.s; sc.insertAdjacentHTML('beforeend', `<h3>${e.s}. Sezon</h3>`); }
+        const r = document.createElement('a');
+        r.href = location.origin + e.p;
+        r.className = j === i ? 'ep cur' : 'ep';
+        r.setAttribute('role', 'listitem');
+        r.innerHTML = '<span></span><small></small>';
+        r.firstChild.textContent = `${e.n}. Bölüm`;
+        r.lastChild.textContent = j === i ? 'Kaldığın yer' : e.d;
+        sc.append(r);
+      });
+      if (histOpen.has(x.k)) open(true, false);
+    });
+  }
+
   // Sidebar on every page, in the left margin; the page shifts right when the margin is too narrow.
   function histBar() {
     const host = document.createElement('div');
@@ -69,7 +164,7 @@
       button{font:inherit;color:inherit;border:0;padding:0;cursor:pointer;display:grid;place-items:center}
       .x{margin-left:auto;width:28px;height:28px;border-radius:4px;background:none;color:#a8a8a8}
       .x:hover{background:#ffffff0f;color:#f3f3f3}
-      button:focus-visible{outline:2px solid #ff7a00;outline-offset:2px}
+      button:focus-visible,a:focus-visible{outline:2px solid #ff7a00;outline-offset:-2px}
       /* closed: an edge notch like the settings one; hover widens it and shows the icon */
       .n{position:fixed;left:0;top:50%;z-index:2147483646;width:7px;height:56px;margin-top:-28px;border-radius:0 10px 10px 0;
         background:#ff7a00;color:#1b1b1b;opacity:.7;transition:width .2s cubic-bezier(.2,.8,.2,1),opacity .2s}
@@ -78,45 +173,84 @@
       .n svg{opacity:0;transform:scale(.4);transition:opacity .2s,transform .2s}
       .n:hover svg,.n:focus-visible svg{opacity:1;transform:none}
       .n[hidden]{display:none}
-      a{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;color:inherit;text-decoration:none;
-        transition:background .15s}
-      a:hover,a:focus-visible{background:#ffffff0f;outline:none}
-      a:focus-visible{box-shadow:inset 0 0 0 2px #ff7a00}
-      a.cur{background:#ff7a0014;box-shadow:inset 3px 0 0 #ff7a00}
+      .it{border-radius:8px;margin-bottom:2px}
+      .it.cur{background:#ff7a0014;box-shadow:inset 3px 0 0 #ff7a00}
+      a{color:inherit;text-decoration:none}
+      a.c{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;transition:background .15s}
+      a.c:hover{background:#ffffff0f}
       .i{width:60px;height:90px;border-radius:6px;background:#2a2a2a center/cover;box-shadow:0 2px 8px #0006;transition:transform .2s}
-      a:hover .i{transform:scale(1.04)}
+      a.c:hover .i{transform:scale(1.04)}
       b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
       .e{margin-top:3px;color:#ff7a00;font-size:12px;font-weight:600}
       .bar{height:3px;margin-top:8px;border-radius:2px;background:#ffffff1f;overflow:hidden}
       .bar i{display:block;height:100%;background:#ff7a00;transition:width .4s}
       .l{margin-top:4px;color:#8a8a8a;font-size:11.5px}
-      a.cur .l{color:#ff9a40}
+      .it.cur .l{color:#ff9a40}
       p{margin:0 4px;color:#8a8a8a}
-      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i{transition:none}}
+      /* series: prev / episodes / next, then the fold-out list */
+      .ctl{display:flex;gap:4px;margin:-2px 8px 0 80px;padding-bottom:8px}
+      .ctl button{height:26px;border-radius:6px;background:#ffffff0a;color:#c8c8c8;transition:background .15s,color .15s}
+      .ctl button:hover:not(:disabled){background:#ffffff17;color:#fff}
+      .ctl button:disabled{opacity:.3;cursor:default}
+      .ctl svg{width:16px;height:16px}
+      .pv,.nx{width:30px}
+      .tg{flex:1;display:flex!important;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
+      .tg svg{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+      .tg[aria-expanded=true]{color:#ff7a00!important}
+      .tg[aria-expanded=true] svg{transform:rotate(180deg)}
+      .eps{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;margin:0 8px;
+        transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .25s,margin .32s,visibility 0s linear .32s}
+      .eps.o{grid-template-rows:1fr;opacity:1;visibility:visible;margin-bottom:8px;
+        transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .25s,margin .32s}
+      .eps.now{transition:none}
+      .eps>div{overflow:hidden;min-height:0}
+      .sc{position:relative;max-height:186px;overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:0 4px 4px;
+        border-radius:8px;background:#ffffff07;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+      .sc p{padding:10px 4px}
+      .sc h3{position:sticky;top:0;z-index:1;margin:0 -4px;padding:8px 12px 4px;background:#1d1d1d;color:#8a8a8a;
+        font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
+      a.ep{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:6px;font-size:12.5px;
+        color:#d0d0d0;transition:background .15s,color .15s}
+      a.ep:hover{background:#ffffff0f;color:#fff}
+      a.ep small{color:#7a7a7a;font-size:11px}
+      a.ep.cur{background:#ff7a001a;color:#ff7a00;font-weight:600}
+      a.ep.cur small{color:#ff9a40}
+      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i,.eps,.eps.o,.tg svg{transition:none}.sc{scroll-behavior:auto}}
     </style><aside id="h" aria-label="Son izlenenler"><h2>Son izlenenler<button class="x" aria-label="Listeyi kapat">${HIST_ICON('M15 18l-6-6 6-6')}</button></h2>
       <div class="list"></div></aside>
     <button class="n" aria-label="Son izlenenleri aç" aria-controls="h">${HIST_ICON('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2')}</button>`;
     const aside = r.querySelector('aside'), list = r.querySelector('.list');
+    let rows = new Map();
     histRender = () => {
       histDrawn = Date.now();
+      rows = new Map();
       list.textContent = '';
       if (!H.length) list.innerHTML = '<p>Henüz bir şey izlemedin. İzlediğin film ve diziler, kaldığın yerle birlikte burada görünür.</p>';
       for (const x of H.slice(0, 12)) {
+        const it = document.createElement('div');
+        const cur = x.p === location.pathname;
+        it.className = cur ? 'it cur' : 'it';
         const a = document.createElement('a');
+        a.className = 'c';
         a.href = location.origin + x.p;
-        const cur = x.p === location.pathname, left = x.dur - x.pos, done = x.pos / x.dur > 0.95;
-        a.className = cur ? 'cur' : '';
         if (cur) a.setAttribute('aria-current', 'page');
         a.innerHTML = '<div class="i"></div><div><b></b><div class="e"></div><div class="bar"><i></i></div><div class="l"></div></div>';
         if (x.i) a.querySelector('.i').style.backgroundImage = `url("${location.origin + x.i}")`;
         a.querySelector('b').textContent = histTitle(x.t);
         a.querySelector('.e').textContent = x.e || 'Film';
-        a.querySelector('.bar i').style.width = Math.min(100, (x.pos / x.dur) * 100) + '%';
-        const rest = done ? 'İzlendi' : left >= 3600
-          ? `${Math.floor(left / 3600)} sa ${Math.round((left % 3600) / 60)} dk kaldı` : `${Math.max(1, Math.round(left / 60))} dk kaldı`;
-        a.querySelector('.l').textContent = cur ? 'Şimdi izleniyor · ' + rest : rest;
-        list.append(a);
+        const row = { bar: a.querySelector('.bar i'), l: a.querySelector('.l'), cur };
+        rows.set(x.k, row);
+        it.append(a);
+        histTick(x, row);
+        if (x.k.startsWith('/dizi/')) histSeries(it, x);
+        list.append(it);
       }
+    };
+    histTick = (x, row = rows.get(x.k)) => {
+      if (!row) return;
+      histDrawn = Date.now();
+      row.bar.style.width = Math.min(100, (x.pos / x.dur) * 100) + '%';
+      row.l.textContent = row.cur ? 'Şimdi izleniyor · ' + histLeft(x) : histLeft(x);
     };
     histRender();
     // Content is centered at 1152px: keep 272px + a 16px gap free on the left (2*288 + 1152 = 1728),
