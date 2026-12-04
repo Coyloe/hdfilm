@@ -43,7 +43,7 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 | F11 | Tam ekran |
 | F5 | Sayfayı yenile |
 
-Panel, dışında herhangi bir yere tıklayınca kapanır. Ayarlar `%APPDATA%\hdfilm\settings.txt` dosyasında saklanır.
+Panel, dışında herhangi bir yere tıklayınca kapanır. Ayarlar `%APPDATA%\hdfilm\settings.txt` dosyasında, tarayıcı verileri (çerezler, önbellek) `%LOCALAPPDATA%\hdfilm` klasöründe saklanır; exe'nin yanına klasör açılmaz.
 
 ## Kurulum
 

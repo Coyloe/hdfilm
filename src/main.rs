@@ -15,7 +15,7 @@ use webview2_com::{
     },
 };
 use windows::core::{BOOL, Interface};
-use wry::{MemoryUsageLevel, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
+use wry::{MemoryUsageLevel, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
 enum Ui {
     /// Page entered/left HTML fullscreen (player's fullscreen button).
@@ -102,6 +102,21 @@ fn settings_path() -> PathBuf {
     dir.join("settings.txt")
 }
 
+/// WebView2 profile (cookies, cache). Its default is a "<exe>.WebView2" folder next to the exe,
+/// e.g. in Downloads; keep it in %LOCALAPPDATA%\hdfilm instead (per-user, no admin needed).
+fn data_dir() -> PathBuf {
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("hdfilm");
+    // Older versions kept it next to the exe: move it once so logins and the Cloudflare pass survive.
+    // shortcut: rename fails across drives (exe on another drive): then a fresh profile, old folder stays.
+    if !dir.exists() {
+        if let Ok(exe) = std::env::current_exe() {
+            let old = exe.with_extension("exe.WebView2");
+            let _ = std::fs::rename(old, &dir);
+        }
+    }
+    dir
+}
+
 /// Edge tracking prevention blocks storage for some third-party player/CDN hosts,
 /// which leaves those players stuck loading. Ads are blocked by DNS instead.
 fn disable_tracking_prevention(webview: &WebView) {
@@ -151,7 +166,8 @@ fn main() -> wry::Result<()> {
         .build(&event_loop)
         .expect("window");
 
-    let webview = WebViewBuilder::new()
+    let mut context = WebContext::new(Some(data_dir()));
+    let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(URL)
         .with_background_color(BG)
         .with_additional_browser_args(browser_args())
