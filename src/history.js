@@ -16,6 +16,10 @@
   };
   window.addEventListener('pagehide', () => { if (histSaved) histSave(true); });
 
+  // Page heading -> name: drops the year, "N. Sezon N. Bölüm" and the site's "izle" (at the end, or between
+  // the Turkish and original names: "Odyssey izle The Odyssey" -> "Odyssey - The Odyssey").
+  const histTitle = (s) => s.replace(/\s+/g, ' ').replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+\d+\. Sezon \d+\. Bölüm.*$/i, '')
+    .replace(/\s+izle\s*$/i, '').replace(/\s+izle\s+/i, ' - ').trim();
   // Called with the playing video's position (top: from the player frame's live meter).
   function watched(pos, dur) {
     if (!(dur > 120 && isFinite(dur) && pos >= 10)) return; // a real film/episode, actually started
@@ -26,8 +30,7 @@
     let e = H.find((x) => x.k === k);
     if (!e || e.p !== location.pathname) {
       const cover = document.querySelector('img[src*="/images/list/cover/"]');
-      const t = h1.textContent.replace(/\s+/g, ' ').replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+\d+\. Sezon \d+\. Bölüm.*$/i, '')
-        .replace(/\s+izle\s*$/i, '').trim();
+      const t = histTitle(h1.textContent);
       e = { k, p: location.pathname, t, e: ep ? `${ep[2]}. Sezon ${ep[3]}. Bölüm` : '',
         i: cover ? new URL(cover.src).pathname.replace('/list/cover/', '/list/poster/') : '' };
     }
@@ -36,6 +39,8 @@
     histSave();
   }
 
+  const HIST_ICON = (d) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
   // Sidebar on the home page, in the left margin; the page shifts right when the margin is too narrow.
   function histBar() {
     if (location.pathname !== '/') return;
@@ -44,9 +49,23 @@
     r.innerHTML = `<style>
       aside{position:fixed;left:0;top:0;bottom:0;z-index:2147483646;width:272px;box-sizing:border-box;padding:62px 12px 20px;overflow:auto;
         background:#181818;border-right:1px solid #ffffff12;color:#f3f3f3;font:13px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;
-        scrollbar-width:thin;scrollbar-color:#ffffff30 transparent;animation:in .3s cubic-bezier(.1,.9,.2,1)}
-      h2{margin:0 4px 14px;font:600 15px/20px 'Segoe UI Variable Display','Segoe UI',sans-serif;display:flex;align-items:center;gap:8px}
+        scrollbar-width:thin;scrollbar-color:#ffffff30 transparent;transform:translateX(-100%);visibility:hidden;
+        transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}
+      aside.o{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+      h2{margin:0 0 14px 4px;font:600 15px/20px 'Segoe UI Variable Display','Segoe UI',sans-serif;display:flex;align-items:center;gap:8px}
       h2::before{content:'';width:3px;height:16px;border-radius:2px;background:#ff7a00}
+      button{font:inherit;color:inherit;border:0;padding:0;cursor:pointer;display:grid;place-items:center}
+      .x{margin-left:auto;width:28px;height:28px;border-radius:4px;background:none;color:#a8a8a8}
+      .x:hover{background:#ffffff0f;color:#f3f3f3}
+      button:focus-visible{outline:2px solid #ff7a00;outline-offset:2px}
+      /* closed: an edge notch like the settings one; hover widens it and shows the icon */
+      .n{position:fixed;left:0;top:50%;z-index:2147483646;width:7px;height:56px;margin-top:-28px;border-radius:0 10px 10px 0;
+        background:#ff7a00;color:#1b1b1b;opacity:.7;transition:width .2s cubic-bezier(.2,.8,.2,1),opacity .2s}
+      .n::before{content:'';position:absolute;top:-14px;bottom:-14px;left:0;right:-22px}
+      .n:hover,.n:focus-visible{width:34px;opacity:1}
+      .n svg{opacity:0;transform:scale(.4);transition:opacity .2s,transform .2s}
+      .n:hover svg,.n:focus-visible svg{opacity:1;transform:none}
+      .n[hidden]{display:none}
       a{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;color:inherit;text-decoration:none;
         transition:background .15s}
       a:hover,a:focus-visible{background:#ffffff0f;outline:none}
@@ -59,9 +78,9 @@
       .bar i{display:block;height:100%;background:#ff7a00}
       .l{margin-top:4px;color:#8a8a8a;font-size:11.5px}
       p{margin:0 4px;color:#8a8a8a}
-      @keyframes in{from{opacity:0;transform:translateX(-12px)}}
-      @media (prefers-reduced-motion:reduce){aside,.i{animation:none;transition:none}}
-    </style><aside aria-label="Son izlenenler"><h2>Son izlenenler</h2></aside>`;
+      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg{transition:none}}
+    </style><aside id="h" aria-label="Son izlenenler"><h2>Son izlenenler<button class="x" aria-label="Listeyi kapat">${HIST_ICON('M15 18l-6-6 6-6')}</button></h2></aside>
+    <button class="n" aria-label="Son izlenenleri aç" aria-controls="h">${HIST_ICON('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2')}</button>`;
     const aside = r.querySelector('aside');
     if (!H.length) aside.insertAdjacentHTML('beforeend', '<p>Henüz bir şey izlemedin. İzlediğin film ve diziler, kaldığın yerle birlikte burada görünür.</p>');
     for (const x of H.slice(0, 12)) {
@@ -70,7 +89,7 @@
       const left = x.dur - x.pos, done = x.pos / x.dur > 0.95;
       a.innerHTML = '<div class="i"></div><div><b></b><div class="e"></div><div class="bar"><i></i></div><div class="l"></div></div>';
       if (x.i) a.querySelector('.i').style.backgroundImage = `url("${location.origin + x.i}")`;
-      a.querySelector('b').textContent = x.t;
+      a.querySelector('b').textContent = histTitle(x.t);
       a.querySelector('.e').textContent = x.e || 'Film';
       a.querySelector('.bar i').style.width = Math.min(100, (x.pos / x.dur) * 100) + '%';
       a.querySelector('.l').textContent = done ? 'İzlendi' : left >= 3600
@@ -78,13 +97,22 @@
       aside.append(a);
     }
     // Content is centered at 1152px: keep 272px + a 16px gap free on the left (2*288 + 1152 = 1728),
-    // shifting the page only as much as needed; too narrow for both: hide the bar.
+    // shifting the page only as much as needed. Too narrow for both: starts closed, opening overlays.
     const room = document.createElement('style');
-    room.textContent = 'html{padding-left:max(0px,calc(1730px - 100vw))}';
-    const narrow = matchMedia('(max-width:1180px)');
-    const fit = () => { host.style.display = narrow.matches ? 'none' : ''; room.disabled = narrow.matches; };
-    narrow.addEventListener('change', fit);
-    fit();
+    room.textContent = 'html{transition:padding-left .28s cubic-bezier(.2,.8,.2,1)}html.hdxo{padding-left:max(0px,calc(1730px - 100vw))}';
+    const wide = matchMedia('(min-width:1181px)');
+    const notch = r.querySelector('.n');
+    const set = (open) => {
+      aside.classList.toggle('o', open);
+      notch.hidden = open;
+      notch.setAttribute('aria-expanded', open);
+      document.documentElement.classList.toggle('hdxo', open && wide.matches);
+    };
+    const pref = () => wide.matches && localStorage.getItem('hdxhopen') !== '0'; // open by default
+    r.querySelector('.x').onclick = () => { localStorage.setItem('hdxhopen', '0'); set(false); notch.focus(); };
+    notch.onclick = () => { localStorage.setItem('hdxhopen', '1'); set(true); };
+    wide.addEventListener('change', () => set(pref()));
+    set(pref());
     document.head.append(room);
     document.documentElement.append(host);
   }
