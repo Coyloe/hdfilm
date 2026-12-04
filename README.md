@@ -19,7 +19,8 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
   | Animasyon | Düz renk alanlarını temizler, çizgileri belirginleştirir |
   | Eski film | Düşük kaliteli kaynaklar için güçlü gürültü temizleme |
 
-- **Kalite ve veri tasarrufu:** Sitenin kendi player'ına kalite seçtirir: Otomatik, En yüksek, Dengeli (720p ve altı), Tasarruf (en az veri). Panel o an oynayan çözünürlüğü ve tahmini veri kullanımını gösterir (ör. `540p · ~0.6 GB/saat`). "Küçültünce duraklat", pencere küçültülünce videoyu durdurur ve gereksiz indirmeyi keser. Kaynak tek kalite sunuyorsa bu seçimin etkisi olmaz.
+- **Kalite ve veri tasarrufu:** Sitenin kendi player'ına kalite seçtirir: Otomatik, En yüksek, Dengeli (720p ve altı), Tasarruf (en az veri). Seçim ~2 saniyede uygulanır. **Yalnızca birden fazla kalite sunan kaynaklarda çalışır (ör. Rapidrame).** Tek kalite sunan kaynaklarda panel bunu söyler. "Küçültünce duraklat", pencere küçültülünce videoyu durdurur ve gereksiz indirmeyi keser.
+- **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
 - **Açılış ekranı:** Uygulama site gibi değil, kendi yükleme ekranıyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
@@ -62,7 +63,8 @@ cargo build --release
 | Dosya | İçerik |
 |---|---|
 | `src/main.rs` | Pencere, WebView2, reklam engeli, tam ekran, ayarların kaydı |
-| `src/inject.js` | Sayfaya enjekte edilen ayarlar paneli, upscaler (WebGL) ve ses işleme |
+| `src/inject.js` | Sayfaya enjekte edilen ayarlar paneli, upscaler (WebGL), ses işleme, kalite ve canlı veri ölçümü |
+| `src/panel.css` | Ayarlar panelinin stili |
 | `build.rs` | Uygulama ikonunu exe'ye gömer |
 
 ## Notlar

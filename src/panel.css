@@ -1,0 +1,65 @@
+/* Settings panel styles (shadow DOM). Inlined into inject.js by main.rs. */
+:host{all:initial}
+.f{position:fixed;z-index:2147483647;border:0;border-radius:50%;background:#ff7a00;color:#1b1b1b;cursor:pointer;
+   box-shadow:0 4px 14px #0008;opacity:.55;display:grid;place-items:center;padding:0;
+   transition:opacity .28s,transform .2s,right .28s cubic-bezier(.2,.8,.2,1),bottom .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1),height .28s cubic-bezier(.2,.8,.2,1),border-radius .28s cubic-bezier(.2,.8,.2,1),box-shadow .28s}
+.f:hover,.g.act{opacity:1}
+.f:active{transform:scale(.92)}
+.f svg{transition:opacity .2s,transform .28s cubic-bezier(.2,.8,.2,1)}
+.g{right:18px;bottom:18px;width:46px;height:46px;border-radius:23px}
+/* hover zone reaches the screen edge so the expanded button keeps the hover */
+.g::before{content:'';position:absolute;top:-14px;bottom:-14px;left:-22px;right:-18px}
+/* watching: dock above the player's progress bar, collapsed into an edge notch */
+:host(.n) .g{bottom:110px}
+:host(.n) .g:not(:hover):not(.act){right:0;width:7px;height:56px;border-radius:10px 0 0 10px;opacity:.7;box-shadow:none}
+:host(.n) .g:not(:hover):not(.act) svg{opacity:0;transform:scale(.3) rotate(-90deg)}
+.rl{left:12px;top:12px;width:34px;height:34px}
+.rl.spin svg{animation:sp .6s ease}
+@keyframes sp{to{transform:rotate(360deg)}}
+.p{position:fixed;right:18px;bottom:74px;z-index:2147483647;width:310px;max-height:calc(100vh - 100px);overflow:auto;
+   padding:16px 18px;border-radius:14px;background:#1e1e1e;color:#e8e8e8;font:14px 'Segoe UI',sans-serif;
+   box-shadow:0 12px 34px #000b;border:1px solid #333;box-sizing:border-box;
+   opacity:0;visibility:hidden;transform:translateY(10px) scale(.97);transform-origin:bottom right;
+   transition:opacity .16s ease,transform .16s cubic-bezier(.2,.8,.2,1),visibility 0s linear .16s}
+:host(.n) .p{bottom:166px;max-height:calc(100vh - 190px)}
+.p.o{opacity:1;visibility:visible;transform:none;transition:opacity .16s ease,transform .16s cubic-bezier(.2,.8,.2,1)}
+.p::-webkit-scrollbar{width:6px}.p::-webkit-scrollbar-thumb{background:#444;border-radius:3px}
+h3{margin:0 0 10px;font-size:16px;color:#ff7a00}
+h4{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#999}
+label{display:block;margin:9px 0 2px}
+.r{display:flex;justify-content:space-between}
+.r b{color:#ff7a00;font-weight:600}
+input[type=range]{width:100%;accent-color:#ff7a00}
+.t{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:8px 10px;background:#2a2a2a;border-radius:8px}
+input[type=checkbox]{accent-color:#ff7a00;width:18px;height:18px}
+.u{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.u button{padding:7px 4px;border:1px solid #3a3a3a;border-radius:8px;background:#2a2a2a;color:#ddd;cursor:pointer;font:12px 'Segoe UI',sans-serif;transition:background .15s,border-color .15s}
+.u button:hover{border-color:#ff7a00}
+.u button.on{background:#ff7a00;border-color:#ff7a00;color:#1b1b1b;font-weight:600}
+button.x{margin-top:12px;width:100%;padding:8px;border:1px solid #ff7a00;border-radius:8px;background:transparent;color:#ff7a00;cursor:pointer;font:inherit;transition:background .15s,color .15s}
+button.x:hover{background:#ff7a00;color:#1b1b1b}
+small{display:block;margin-top:8px;color:#777}
+.q{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.q button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid #3a3a3a;border-radius:10px;
+   background:#2a2a2a;color:#ddd;cursor:pointer;font:600 13px 'Segoe UI',sans-serif;text-align:left;transition:background .15s,border-color .15s}
+.q button span{font:400 11px 'Segoe UI',sans-serif;color:#8a8a8a}
+.q button:hover{border-color:#ff7a00}
+.q button.on{border-color:#ff7a00;background:#ff7a0018;color:#ff7a00}
+.q button.on span{color:#c98a55}
+.q.off button{opacity:.4;pointer-events:none}
+.qn{margin:8px 0 0;font-size:11.5px;line-height:1.4;color:#8a8a8a}
+.qn b{color:#ff7a00;font-weight:600}
+.lv{margin:10px 0 4px;padding:10px 12px;border-radius:10px;background:#181818;border:1px solid #2c2c2c}
+.lh{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.08em;color:#777}
+.lh .d{width:7px;height:7px;border-radius:50%;background:#555}
+.lv.on .lh .d{background:#3ddc84;box-shadow:0 0 0 0 #3ddc8499;animation:pl 1.4s infinite}
+.lv.on .lh b{color:#3ddc84}
+@keyframes pl{70%{box-shadow:0 0 0 6px #3ddc8400}100%{box-shadow:0 0 0 0 #3ddc8400}}
+.lh .st{letter-spacing:0;color:#888}
+.lh .r{margin-left:auto;color:#ddd;font-size:12px;letter-spacing:0;font-weight:600}
+.sp{display:block;width:100%;height:30px;margin:8px 0 6px}
+.sp polyline{fill:none;stroke:#ff7a00;stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.sp polygon{fill:#ff7a0022}
+.ls{display:flex;justify-content:space-between;font-size:12px;color:#aaa}
+.ls b{color:#eee;font-weight:600}
+.lv .e{font-size:12px;color:#777;margin-top:6px}

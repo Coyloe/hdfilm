@@ -9,6 +9,19 @@
   let S = pack([/*S*/]);
   const isTop = window === window.top;
 
+  // Count every media byte the page's player downloads (MSE), and keep its buffers for quality switches.
+  const sbs = new Set();
+  let netBytes = 0;
+  try {
+    const SB = SourceBuffer.prototype;
+    const append = SB.appendBuffer;
+    SB.appendBuffer = function (d) {
+      sbs.add(this);
+      netBytes += (d && d.byteLength) || 0;
+      return append.apply(this, arguments);
+    };
+  } catch (e) { /* no MSE in this frame */ }
+
   // ---------- splash: app-style loading screen on the first page of a session ----------
   if (isTop && !sessionStorage.getItem('hdxs')) {
     const sp = document.createElement('div');
@@ -176,13 +189,24 @@
   }
   // ---------- quality: drive the site's own JW Player, no custom player ----------
   // q: 0 auto (player decides), 1 highest, 2 balanced (<=720p), 3 data saver (lowest)
-  let qInfo = '';
   const resName = (w, h) => (w >= 1800 ? '1080p' : w >= 1200 ? '720p' : w >= 960 ? '540p' : w >= 800 ? '480p' : h + 'p');
+  let qLevels = -1; // real quality levels of the current source (-1: no player seen yet)
+  // Drop the already-downloaded seconds ahead so a new quality shows in ~2 s instead of ~30 s.
+  function flushAhead(v) {
+    const list = [...sbs];
+    if (list.some((b) => { try { return b.updating; } catch (e) { return false; } })) return void setTimeout(() => flushAhead(v), 50);
+    const from = v.currentTime + 1;
+    list.forEach((b) => {
+      try {
+        if (b.buffered.length && b.buffered.end(b.buffered.length - 1) > from) b.remove(from, Infinity);
+      } catch (e) { sbs.delete(b); } // detached (old video)
+    });
+  }
   function quality() {
     let p;
     try { p = window.jwplayer && window.jwplayer(); } catch (e) { return; }
     if (!p || !p.getQualityLevels) return;
-    if (!p.__hdxq) { p.__hdxq = 1; p.on('levels', quality); p.on('visualQuality', quality); }
+    if (!p.__hdxq) { p.__hdxq = 1; p.on('levels', quality); }
     const L = p.getQualityLevels() || [];
     const real = L.map((l, i) => ({ i, w: l.width || 0, b: l.bitrate || 0 })).filter((l) => l.w);
     if (real.length > 1) {
@@ -191,17 +215,44 @@
       const mid = real.filter((l) => l.w <= 1280).reduce((a, c) => (!a || c.w > a.w ? c : a), null) || lo;
       let want = [-1, hi.i, mid.i, lo.i][S.q];
       if (!S.q && p.__hdxForced) want = L.findIndex((l) => !l.width); // back to the player's Auto
-      if (want >= 0 && p.getCurrentQuality() !== want) p.setCurrentQuality(want);
+      const userChange = p.__hdxLastQ !== undefined && p.__hdxLastQ !== S.q;
+      p.__hdxLastQ = S.q;
+      if (want >= 0 && p.getCurrentQuality() !== want) {
+        p.setCurrentQuality(want);
+        const v = document.querySelector('video');
+        if (userChange && v) flushAhead(v);
+      }
       p.__hdxForced = !!S.q;
     }
-    const lv = (p.getVisualQuality && p.getVisualQuality() || {}).level;
-    if (!lv || !lv.width) return;
-    const gb = lv.bitrate ? ` · ~${(lv.bitrate * 450 / 1e9).toFixed(1)} GB/saat` : ''; // bit/s * 3600 / 8
-    const info = resName(lv.width, lv.height) + gb + (real.length > 1 ? '' : ' · kaynakta tek kalite');
-    if (info === qInfo) return;
-    qInfo = info;
-    if (ui) ui.sync();
-    if (!isTop) window.top.postMessage({ __hdxqi: info }, '*');
+    if (real.length !== qLevels) {
+      qLevels = real.length;
+      if (ui) ui.sync();
+      if (!isTop) window.top.postMessage({ __hdxql: qLevels }, '*');
+    }
+  }
+
+  // ---------- live meter: real bytes the player downloads, real decoded resolution ----------
+  let live = null;
+  let meter = 0;
+  function startMeter() {
+    if (meter) return;
+    let last = netBytes;
+    const hist = [];
+    meter = setInterval(() => {
+      const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth);
+      if (!v) return;
+      hist.push(netBytes - last);
+      last = netBytes;
+      if (hist.length > 40) hist.shift();
+      const win = hist.slice(-10);
+      const mbps = (win.reduce((a, b) => a + b, 0) * 8) / 1e6 / win.length;
+      setLive({ w: v.videoWidth, h: v.videoHeight, mbps, total: netBytes, hist: hist.slice(), on: hist[hist.length - 1] > 0 });
+    }, 1000);
+  }
+  function setLive(L) {
+    live = L;
+    if (ui) ui.live();
+    if (!isTop) window.top.postMessage({ __hdxlive: L }, '*');
   }
 
   // Data saver: stop buffering while the window is minimized / hidden.
@@ -245,7 +296,7 @@
 
   const onMedia = (e) => {
     if (!(e.target instanceof HTMLVideoElement)) return;
-    if (e.type === 'play' || e.type === 'loadedmetadata') { video(e.target); quality(); }
+    if (e.type === 'play' || e.type === 'loadedmetadata') { video(e.target); quality(); startMeter(); }
     playState();
   };
   ['play', 'loadedmetadata', 'pause', 'ended', 'emptied'].forEach((t) => document.addEventListener(t, onMedia, true));
@@ -258,7 +309,13 @@
     if (!isTop) return;
     if (d.__hdxset) { S = toS(d.__hdxset); applyAll(); save(); ui && ui.sync(); }
     if ('__hdxplay' in d) { childPlaying = !!d.__hdxplay; playState(); }
-    if (typeof d.__hdxqi === 'string') { qInfo = d.__hdxqi.slice(0, 80); ui && ui.sync(); }
+    if (typeof d.__hdxql === 'number') { qLevels = d.__hdxql; ui && ui.sync(); }
+    if (d.__hdxlive && typeof d.__hdxlive === 'object') {
+      const L = d.__hdxlive;
+      live = { w: +L.w || 0, h: +L.h || 0, mbps: +L.mbps || 0, total: +L.total || 0, on: !!L.on,
+        hist: Array.isArray(L.hist) ? L.hist.slice(-40).map(Number) : [] };
+      ui && ui.live();
+    }
     if (d.__hdxfs) window.ipc.postMessage('fs');
     if (d.__hdxf2 && ui) ui.toggle();
   });
@@ -301,59 +358,7 @@
   const UPN = ['Kapalı', 'Film', 'Aksiyon', 'Dizi', 'Animasyon', 'Eski film'];
   // [label, hint] per quality mode
   const QN = [['Otomatik', 'İnternetine göre'], ['En yüksek', 'En net görüntü'], ['Dengeli', '720p ve altı'], ['Tasarruf', 'En az veri']];
-  const O = '#ff7a00';
-  const EASE = 'cubic-bezier(.2,.8,.2,1)';
-  const css = `
-    :host{all:initial}
-    .f{position:fixed;z-index:2147483647;border:0;border-radius:50%;background:${O};color:#1b1b1b;cursor:pointer;
-       box-shadow:0 4px 14px #0008;opacity:.55;display:grid;place-items:center;padding:0;
-       transition:opacity .28s,transform .2s,right .28s ${EASE},bottom .28s ${EASE},width .28s ${EASE},height .28s ${EASE},border-radius .28s ${EASE},box-shadow .28s}
-    .f:hover,.g.act{opacity:1}
-    .f:active{transform:scale(.92)}
-    .f svg{transition:opacity .2s,transform .28s ${EASE}}
-    .g{right:18px;bottom:18px;width:46px;height:46px;border-radius:23px}
-    /* hover zone reaches the screen edge so the expanded button keeps the hover */
-    .g::before{content:'';position:absolute;top:-14px;bottom:-14px;left:-22px;right:-18px}
-    /* watching: dock above the player's progress bar, collapsed into an edge notch */
-    :host(.n) .g{bottom:110px}
-    :host(.n) .g:not(:hover):not(.act){right:0;width:7px;height:56px;border-radius:10px 0 0 10px;opacity:.7;box-shadow:none}
-    :host(.n) .g:not(:hover):not(.act) svg{opacity:0;transform:scale(.3) rotate(-90deg)}
-    .rl{left:12px;top:12px;width:34px;height:34px}
-    .rl.spin svg{animation:sp .6s ease}
-    @keyframes sp{to{transform:rotate(360deg)}}
-    .p{position:fixed;right:18px;bottom:74px;z-index:2147483647;width:310px;max-height:calc(100vh - 100px);overflow:auto;
-       padding:16px 18px;border-radius:14px;background:#1e1e1e;color:#e8e8e8;font:14px 'Segoe UI',sans-serif;
-       box-shadow:0 12px 34px #000b;border:1px solid #333;box-sizing:border-box;
-       opacity:0;visibility:hidden;transform:translateY(10px) scale(.97);transform-origin:bottom right;
-       transition:opacity .16s ease,transform .16s ${EASE},visibility 0s linear .16s}
-    :host(.n) .p{bottom:166px;max-height:calc(100vh - 190px)}
-    .p.o{opacity:1;visibility:visible;transform:none;transition:opacity .16s ease,transform .16s ${EASE}}
-    .p::-webkit-scrollbar{width:6px}.p::-webkit-scrollbar-thumb{background:#444;border-radius:3px}
-    h3{margin:0 0 10px;font-size:16px;color:${O}}
-    h4{margin:14px 0 6px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#999}
-    label{display:block;margin:9px 0 2px}
-    .r{display:flex;justify-content:space-between}
-    .r b{color:${O};font-weight:600}
-    input[type=range]{width:100%;accent-color:${O}}
-    .t{display:flex;justify-content:space-between;align-items:center;margin:8px 0;padding:8px 10px;background:#2a2a2a;border-radius:8px}
-    input[type=checkbox]{accent-color:${O};width:18px;height:18px}
-    .u{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-    .u button{padding:7px 4px;border:1px solid #3a3a3a;border-radius:8px;background:#2a2a2a;color:#ddd;cursor:pointer;font:12px 'Segoe UI',sans-serif;transition:background .15s,border-color .15s}
-    .u button:hover{border-color:${O}}
-    .u button.on{background:${O};border-color:${O};color:#1b1b1b;font-weight:600}
-    button.x{margin-top:12px;width:100%;padding:8px;border:1px solid ${O};border-radius:8px;background:transparent;color:${O};cursor:pointer;font:inherit;transition:background .15s,color .15s}
-    button.x:hover{background:${O};color:#1b1b1b}
-    small{display:block;margin-top:8px;color:#777}
-    .q{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-    .q button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border:1px solid #3a3a3a;border-radius:10px;
-       background:#2a2a2a;color:#ddd;cursor:pointer;font:600 13px 'Segoe UI',sans-serif;text-align:left;transition:background .15s,border-color .15s}
-    .q button span{font:400 11px 'Segoe UI',sans-serif;color:#8a8a8a}
-    .q button:hover{border-color:${O}}
-    .q button.on{border-color:${O};background:#ff7a0018;color:${O}}
-    .q button.on span{color:#c98a55}
-    .qi{display:flex;align-items:center;gap:8px;margin:8px 0 2px;padding:7px 10px;border-radius:8px;background:#242424;color:#bbb;font-size:12px}
-    .qi:before{content:'';width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 6px #3ddc84}
-    .qi:empty{display:none}`;
+  const css = `/*CSS*/`;
   const ICON = (d) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
   const GEAR = '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>';
   const row = ([k, t, a, b, st]) =>
@@ -368,7 +373,12 @@
       <button class="f g" title="Ayarlar (F2)">${ICON(GEAR)}</button>
       <div class="p"><h3>Ayarlar</h3>
       <h4>Kalite</h4><div class="q">${QN.map(([n, h], i) => `<button data-q="${i}">${n}<span>${h}</span></button>`).join('')}</div>
-      <div class="qi"></div>${tog(TOGGLES[2])}
+      <div class="qn"></div>
+      <div class="lv"><div class="lh"><span class="d"></span><b>CANLI</b><span class="st"></span><span class="r"></span></div>
+        <div class="lb"><svg class="sp" viewBox="0 0 39 30" preserveAspectRatio="none"><polygon/><polyline/></svg>
+        <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
+        <div class="e">Video oynayınca gerçek indirilen veri burada canlı görünür.</div></div>
+      ${tog(TOGGLES[2])}
       <h4>Upscaler</h4><div class="u">${UPN.map((n, i) => `<button data-u="${i}">${n}</button>`).join('')}</div>
       <h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}
       <h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}
@@ -378,14 +388,39 @@
     const gear = root.querySelector('.g');
     const ub = [...root.querySelectorAll('.u button')];
     const qb = [...root.querySelectorAll('.q button')];
-    const qi = root.querySelector('.qi');
+    const qn = root.querySelector('.qn');
+    const qbox = root.querySelector('.q');
+    const lv = root.querySelector('.lv');
+    const $ = (c) => root.querySelector(c);
     const sync = () => {
       ROWS.forEach(([k]) => { root.getElementById(k).value = S[k]; root.getElementById('v_' + k).textContent = S[k] + '%'; });
       TOGGLES.forEach(([k]) => { root.getElementById(k).checked = !!S[k]; });
       ub.forEach((b) => b.classList.toggle('on', +b.dataset.u === S.up));
       qb.forEach((b) => b.classList.toggle('on', +b.dataset.q === S.q));
-      qi.textContent = qInfo ? 'Şu an: ' + qInfo : '';
+      qbox.classList.toggle('off', qLevels === 1);
+      qn.innerHTML = qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var. Seçim ~2 sn içinde uygulanır.`
+        : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
+        : 'Kalite seçimi yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.';
+      renderLive();
     };
+    // Live meter: only touches the DOM while the panel is open.
+    function renderLive() {
+      if (!panel.classList.contains('o')) return;
+      lv.classList.toggle('on', !!(live && live.on));
+      $('.lb').style.display = live ? '' : 'none';
+      $('.e').style.display = live ? 'none' : '';
+      $('.st').textContent = live ? (live.on ? 'indiriyor' : 'tampon dolu, bekliyor') : '';
+      if (!live) { $('.r').textContent = ''; return; }
+      $('.r').textContent = `${resName(live.w, live.h)} · ${live.w}×${live.h}`;
+      $('.mb').textContent = live.mbps.toFixed(1);
+      $('.gb').textContent = `~${(live.mbps * 0.45).toFixed(1)} GB/saat`;
+      const mb = live.total / 1e6;
+      $('.tt').textContent = mb >= 1000 ? (mb / 1000).toFixed(2) + ' GB' : Math.round(mb) + ' MB';
+      const h = live.hist, max = Math.max(1, ...h);
+      const pts = h.map((b, i) => `${39 - (h.length - 1 - i)},${(29 - (b / max) * 27).toFixed(1)}`).join(' ');
+      $('.sp polyline').setAttribute('points', pts);
+      $('.sp polygon').setAttribute('points', h.length ? `${39 - (h.length - 1)},30 ${pts} 39,30` : '');
+    }
     const set = (k, v) => { S[k] = v; sync(); changed(); };
     ROWS.forEach(([k]) => root.getElementById(k).addEventListener('input', (e) => set(k, +e.target.value)));
     TOGGLES.forEach(([k]) => root.getElementById(k).addEventListener('change', (e) => set(k, e.target.checked ? 1 : 0)));
@@ -396,6 +431,7 @@
     const toggle = (open = !panel.classList.contains('o')) => {
       panel.classList.toggle('o', open);
       gear.classList.toggle('act', open);
+      renderLive();
     };
     gear.onclick = () => toggle();
     const rl = root.querySelector('.rl');
@@ -406,7 +442,7 @@
     // Notch while a video plays or while fullscreen (that is always the player).
     const notch = () => host.classList.toggle('n', !!document.fullscreenElement || localPlaying() || childPlaying);
     sync();
-    return { host, sync, toggle, notch };
+    return { host, sync, toggle, notch, live: renderLive };
   }
 
   if (isTop) {
