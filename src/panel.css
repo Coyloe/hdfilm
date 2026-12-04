@@ -11,7 +11,9 @@
 .g::before{content:'';position:absolute;top:-14px;bottom:-14px;left:-22px;right:-18px}
 /* watching: dock above the player's progress bar, collapsed into an edge notch */
 :host(.n) .g{bottom:110px}
-:host(.n) .g:not(:hover):not(.act){right:0;width:7px;height:56px;border-radius:10px 0 0 10px;opacity:.7;box-shadow:none}
+:host(.n) .g:not(:hover):not(.act){right:0;width:7px;height:56px;border-radius:10px 0 0 10px;opacity:.7;box-shadow:none;animation:dim 1.5s ease 4s forwards}
+/* after a few seconds of watching the notch fades to a faint mark; hover brings it back */
+@keyframes dim{to{opacity:.2}}
 :host(.n) .g:not(:hover):not(.act) svg{opacity:0;transform:scale(.3) rotate(-90deg)}
 .rl{left:12px;top:12px;width:34px;height:34px}
 .rl.spin svg{animation:sp .6s ease}
