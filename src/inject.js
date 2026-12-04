@@ -10,6 +10,12 @@
   const pack = (a) => Object.fromEntries(K.map((k, i) => [k, a[i]]));
   let S = pack([/*S*/]);
   const isTop = window === window.top;
+  // Per-launch state lives in localStorage tagged with this launch's id: the site's film pages
+  // (COOP same-origin) start with an empty sessionStorage.
+  const LAUNCH = '/*L*/';
+  const launchGet = (k) => { const v = localStorage.getItem(k) || ''; const i = v.indexOf('|');
+    return i >= 0 && v.slice(0, i) === LAUNCH ? v.slice(i + 1) : null; };
+  const launchSet = (k, v) => localStorage.setItem(k, LAUNCH + '|' + v);
 
   // Count every media byte the page's player downloads (MSE), and keep its buffers for quality switches.
   const sbs = new Set();
@@ -30,7 +36,7 @@
   document.addEventListener('DOMContentLoaded', () => document.head.appendChild(noVip));
 
   // ---------- splash: app-style loading screen on the first page of a session ----------
-  if (isTop && !sessionStorage.getItem('hdxs')) {
+  if (isTop && launchGet('hdxs') === null) {
     // Like a Windows app launch: the site's own icon on the window color, a progress ring under it.
     const sp = document.createElement('div');
     sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
@@ -56,7 +62,7 @@
     const hide = (done) => {
       if (gone) return;
       gone = true;
-      if (done) sessionStorage.setItem('hdxs', '1');
+      if (done) launchSet('hdxs', '1');
       sp.style.opacity = '0';
       setTimeout(() => { sp.remove(); noBar.remove(); }, 300);
     };
@@ -429,5 +435,48 @@
     const mount = () => { ui = makeUI(true); place(); preferRapid(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();
+
+    // ---------- update notice: a newer GitHub release than this build ----------
+    // hdxu (this launch): unset = not checked yet, '' = up to date, '-' = dismissed, else the new tag.
+    const newer = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number);
+      for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+      return false; };
+    const showUpdate = () => {
+      const tag = launchGet('hdxu');
+      if (!tag || tag === '-') return;
+      const h = document.createElement('div');
+      const r = h.attachShadow({ mode: 'closed' });
+      r.innerHTML = `<style>
+        div{position:fixed;top:18px;right:18px;z-index:2147483647;width:300px;box-sizing:border-box;padding:14px 16px;border-radius:8px;
+          border:1px solid #ffffff1f;background:#202020f0;box-shadow:0 16px 48px #00000073;color:#f3f3f3;
+          font:13px/1.4 'Segoe UI Variable Text','Segoe UI',sans-serif;animation:in .3s cubic-bezier(.1,.9,.2,1)}
+        b{display:block;font-size:14px;font-weight:600;margin:0 24px 2px 0}
+        p{margin:0 0 12px;color:#a8a8a8}
+        button{font:inherit;border:0;cursor:pointer;border-radius:4px}
+        .d{padding:5px 14px;background:#ff7a00;color:#1a1a1a;font-weight:600}
+        .d:hover{background:#ff9233}
+        .x{position:absolute;top:8px;right:8px;width:28px;height:28px;background:none;color:#a8a8a8;font-size:14px}
+        .x:hover{background:#ffffff0f;color:#f3f3f3}
+        @keyframes in{from{opacity:0;transform:translateY(-8px)}}
+        @media (prefers-reduced-motion:reduce){div{animation:none}}
+      </style><div role="status"><button class="x" aria-label="Kapat">✕</button><b></b>
+        <p>Şu an v/*V*/ kullanıyorsun. Yeni sürümü indirip eskisinin yerine koyman yeterli, ayarların kalır.</p>
+        <button class="d">İndir</button></div>`;
+      r.querySelector('b').textContent = 'Yeni sürüm çıktı: v' + tag; // tag comes from the network: text, not HTML
+      const close = () => { launchSet('hdxu', '-'); h.remove(); };
+      r.querySelector('.x').onclick = close;
+      r.querySelector('.d').onclick = () => { window.ipc.postMessage('update'); close(); };
+      document.documentElement.appendChild(h);
+    };
+    if (launchGet('hdxu') !== null) window.addEventListener('load', showUpdate);
+    else fetch('https://api.github.com/repos/Coyloe/hdfilm/releases/latest')
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((j) => {
+        const tag = String(j.tag_name || '').replace(/^v/, '');
+        launchSet('hdxu', /^\d+(\.\d+){0,2}$/.test(tag) && newer(tag, '/*V*/') ? tag : '');
+        // After the splash, so the notice is seen.
+        if (document.readyState === 'complete') setTimeout(showUpdate, 2000);
+        else window.addEventListener('load', () => setTimeout(showUpdate, 2000));
+      }, () => {}); // offline / rate-limited: try again next launch
   }
 })();

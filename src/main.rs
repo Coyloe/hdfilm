@@ -27,6 +27,7 @@ enum Ui {
 const BG: (u8, u8, u8, u8) = (20, 20, 20, 255); // matches the splash, so no white flash
 
 const URL: &str = "https://www.hdfilmcehennemi.nl/";
+const RELEASES: &str = "https://github.com/Coyloe/hdfilm/releases/latest";
 
 // Ad / popunder / tracker networks. Resolved to "not found" inside the browser's own DNS,
 // so their scripts, iframes and video ads never load: the biggest RAM and CPU saving.
@@ -89,6 +90,12 @@ fn parse_settings(s: &str) -> String {
         .join(",")
 }
 
+/// Changes every app start: the page keeps "once per launch" state (splash, update check) under it.
+fn launch_id() -> String {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    t.as_millis().to_string()
+}
+
 fn settings_path() -> PathBuf {
     let dir = PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("hdfilm");
     let _ = std::fs::create_dir_all(&dir);
@@ -127,7 +134,9 @@ fn main() -> wry::Result<()> {
         .replace("/*S*/", &settings)
         .replace("/*CSS*/", include_str!("panel.css"))
         .replace("/*UP*/", include_str!("upscale.js"))
-        .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")));
+        .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")))
+        .replace("/*V*/", env!("CARGO_PKG_VERSION"))
+        .replace("/*L*/", &launch_id());
 
     let event_loop = EventLoopBuilder::<Ui>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -153,6 +162,9 @@ fn main() -> wry::Result<()> {
                 let _ = std::fs::write(&path, parse_settings(s));
             } else if body == "fs" {
                 let _ = ipc_proxy.send_event(Ui::ToggleFullscreen);
+            } else if body == "update" {
+                // Fixed URL, never one from the page: opens the download page in the default browser.
+                let _ = std::process::Command::new("explorer").arg(RELEASES).spawn();
             }
         })
         .with_navigation_handler(|url| allowed(&url))

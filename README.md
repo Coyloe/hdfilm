@@ -26,6 +26,7 @@ Siteyi doğrudan kendi penceresinde açar. Reklamları engeller, video için ses
 - **Canlı veri göstergesi:** Panel, player'ın gerçekten indirdiği veriyi sayar: oynayan çözünürlük, anlık Mbps, saatlik tahmin, toplam indirilen ve son 40 saniyenin grafiği. Kaliteyi değiştirince çözünürlüğün ve hızın düştüğü burada görülür.
 - **Rapidrame öncelikli:** Film açılınca kaynak otomatik Rapidrame'ye geçer (birden fazla kalite sunar). Elle başka kaynak seçilebilir.
 - **Açılış ekranı:** Uygulama, Windows uygulamaları gibi sitenin kendi ikonuyla açılır. Beyaz flaş yok, başlık çubuğu koyu.
+- **Güncelleme bildirimi:** Uygulama açılışta GitHub'daki son sürüme bakar. Daha yeni bir sürüm varsa sağ üstte bildirim çıkar, "İndir" sürüm sayfasını tarayıcıda açar.
 - **Görüntü:** Sahte HDR, parlaklık, kontrast ve doygunluk.
 - **Ses:** %400'e kadar ses yükseltme. Ses dengeleyici (compressor) sesin patlamasını önler.
 - **Oynatma hızı:** %50 ile %300 arası.
