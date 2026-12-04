@@ -237,16 +237,18 @@
   function startMeter() {
     if (meter) return;
     let last = netBytes;
-    const hist = [];
+    const raw = [], hist = [];
     meter = setInterval(() => {
       const v = [...document.querySelectorAll('video')].find((x) => x.videoWidth);
       if (!v) return;
-      hist.push(netBytes - last);
+      raw.push(netBytes - last);
       last = netBytes;
+      if (raw.length > 10) raw.shift();
+      // Players fetch in multi-second chunks: a 10 s rolling average turns bursts into a steady rate.
+      const avg = raw.reduce((a, b) => a + b, 0) / raw.length;
+      hist.push(avg);
       if (hist.length > 40) hist.shift();
-      const win = hist.slice(-10);
-      const mbps = (win.reduce((a, b) => a + b, 0) * 8) / 1e6 / win.length;
-      setLive({ w: v.videoWidth, h: v.videoHeight, mbps, total: netBytes, hist: hist.slice(), on: hist[hist.length - 1] > 0 });
+      setLive({ w: v.videoWidth, h: v.videoHeight, mbps: (avg * 8) / 1e6, total: netBytes, hist: hist.slice(), on: avg > 0 });
     }, 1000);
   }
   function setLive(L) {
@@ -375,7 +377,7 @@
       <h4>Kalite</h4><div class="q">${QN.map(([n, h], i) => `<button data-q="${i}">${n}<span>${h}</span></button>`).join('')}</div>
       <div class="qn"></div>
       <div class="lv"><div class="lh"><span class="d"></span><b>CANLI</b><span class="st"></span><span class="r"></span></div>
-        <div class="lb"><svg class="sp" viewBox="0 0 39 30" preserveAspectRatio="none"><polygon/><polyline/></svg>
+        <div class="lb"><svg class="sp" viewBox="0 0 38 30" preserveAspectRatio="none"><g><polygon/><polyline/></g></svg>
         <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
         <div class="e">Video oynayınca gerçek indirilen veri burada canlı görünür.</div></div>
       ${tog(TOGGLES[2])}
@@ -404,22 +406,33 @@
       renderLive();
     };
     // Live meter: only touches the DOM while the panel is open.
+    let ymax = 1;
     function renderLive() {
       if (!panel.classList.contains('o')) return;
       lv.classList.toggle('on', !!(live && live.on));
       $('.lb').style.display = live ? '' : 'none';
       $('.e').style.display = live ? 'none' : '';
-      $('.st').textContent = live ? (live.on ? 'indiriyor' : 'tampon dolu, bekliyor') : '';
+      $('.st').textContent = live ? (live.on ? 'indiriyor' : 'beklemede') : '';
       if (!live) { $('.r').textContent = ''; return; }
       $('.r').textContent = `${resName(live.w, live.h)} · ${live.w}×${live.h}`;
       $('.mb').textContent = live.mbps.toFixed(1);
       $('.gb').textContent = `~${(live.mbps * 0.45).toFixed(1)} GB/saat`;
       const mb = live.total / 1e6;
       $('.tt').textContent = mb >= 1000 ? (mb / 1000).toFixed(2) + ' GB' : Math.round(mb) + ' MB';
-      const h = live.hist, max = Math.max(1, ...h);
-      const pts = h.map((b, i) => `${39 - (h.length - 1 - i)},${(29 - (b / max) * 27).toFixed(1)}`).join(' ');
+      // Scale grows at once but shrinks slowly, so the line doesn't jump.
+      const h = live.hist;
+      ymax = Math.max(1, ...h, ymax * 0.97);
+      const x0 = 39 - (h.length - 1);
+      const pts = h.map((b, i) => `${x0 + i},${(29 - (b / ymax) * 26).toFixed(2)}`).join(' ');
       $('.sp polyline').setAttribute('points', pts);
-      $('.sp polygon').setAttribute('points', h.length ? `${39 - (h.length - 1)},30 ${pts} 39,30` : '');
+      $('.sp polygon').setAttribute('points', h.length ? `${x0},30 ${pts} 39,30` : '');
+      // Newest point starts just off the right edge and slides in over the 1 s tick: continuous scroll.
+      const g = $('.sp g');
+      g.style.transition = 'none';
+      g.style.transform = 'translateX(0)';
+      g.getBoundingClientRect();
+      g.style.transition = 'transform 1s linear';
+      g.style.transform = 'translateX(-1px)';
     }
     const set = (k, v) => { S[k] = v; sync(); changed(); };
     ROWS.forEach(([k]) => root.getElementById(k).addEventListener('input', (e) => set(k, +e.target.value)));
