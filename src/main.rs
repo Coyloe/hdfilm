@@ -1,8 +1,10 @@
 #![windows_subsystem = "windows"] // no console window
 
+mod splash;
+
 use std::path::PathBuf;
 use tao::{
-    dpi::LogicalSize,
+    dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     platform::windows::IconExtWindows,
@@ -24,8 +26,16 @@ enum Ui {
     ToggleFullscreen,
     /// The new version is in place and started: close this one.
     Exit,
+    /// Mini player on/off: the player's picture-in-picture button.
+    Mini(bool),
+    /// Move the borderless mini window with the mouse (its top strip).
+    Drag,
+    /// The page's own splash is on screen (or the first page loaded): the window's splash icon can go.
+    Shown,
 }
 
+/// Mini player window size (logical px), 16:9.
+const MINI: (f64, f64) = (480.0, 270.0);
 const BG: (u8, u8, u8, u8) = (20, 20, 20, 255); // matches the splash, so no white flash
 
 const URL: &str = "https://www.hdfilmcehennemi.nl/";
@@ -125,6 +135,38 @@ fn js_string(s: &str) -> String {
 }
 
 const HISTORY_MAX: usize = 32 * 1024;
+
+/// Never leaves a half-written file: the text goes to a temp file, is flushed to disk, then replaces the
+/// old one in one step. A plain write truncates first, so a kill at that moment (Windows shutting down
+/// while the page saves on close) left an empty history.
+fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)
+}
+
+/// The history file as the page wrote it (a JSON array). A good file is also copied to history.bak;
+/// a missing, cut-short or oversized one falls back to that copy. "[]" is kept: the user emptied the list.
+fn load_history(path: &std::path::Path) -> String {
+    let complete = |s: &str| {
+        let t = s.trim();
+        t.len() <= HISTORY_MAX && t.starts_with('[') && t.ends_with(']')
+    };
+    let bak = path.with_extension("bak");
+    let cur = std::fs::read_to_string(path).unwrap_or_default();
+    if complete(&cur) {
+        if cur.trim() != "[]" {
+            let _ = write_atomic(&bak, &cur);
+        }
+        return cur;
+    }
+    let old = std::fs::read_to_string(&bak).unwrap_or_default();
+    if complete(&old) { old } else { String::new() }
+}
 
 /// WebView2 profile (cookies, cache). Its default is a "<exe>.WebView2" folder next to the exe,
 /// e.g. in Downloads; keep it in %LOCALAPPDATA%\hdfilm instead (per-user, no admin needed).
@@ -253,16 +295,15 @@ fn main() -> wry::Result<()> {
     remove_old_exe();
     let path = settings_path();
     let history = path.with_file_name("history.json");
-    let mut saved = std::fs::read_to_string(&history).unwrap_or_default();
-    if saved.len() > HISTORY_MAX {
-        saved.clear();
-    }
+    let saved = load_history(&history);
     let settings = parse_settings(&std::fs::read_to_string(&path).unwrap_or_default());
     let script = include_str!("inject.js")
         .replace("/*S*/", &settings)
         .replace("/*CSS*/", include_str!("panel.css"))
         .replace("/*UP*/", include_str!("upscale.js"))
         .replace("/*HIST*/", include_str!("history.js"))
+        .replace("/*WATCH*/", include_str!("watch.js"))
+        .replace("/*POST*/", include_str!("posters.js"))
         .replace("'/*H*/'", &js_string(&saved))
         .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")))
         .replace("/*V*/", env!("CARGO_PKG_VERSION"))
@@ -272,31 +313,46 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
     let ipc_proxy = event_loop.create_proxy();
     let update_proxy = event_loop.create_proxy();
+    let load_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("HDFilm")
         .with_theme(Some(Theme::Dark))
         .with_background_color(BG)
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
-        .with_maximized(true)
+        .with_visible(false)
         .build(&event_loop)
         .expect("window");
+    window.set_maximized(true);
+    window.set_visible(true);
+    let splash_window = splash::open(&window, &event_loop, BG);
 
     let mut context = WebContext::new(Some(data_dir()));
     let webview = WebViewBuilder::new_with_web_context(&mut context)
         .with_url(URL)
         .with_background_color(BG)
+        .with_on_page_load_handler(move |e, _| {
+            if matches!(e, wry::PageLoadEvent::Finished) {
+                let _ = load_proxy.send_event(Ui::Shown);
+            }
+        })
         .with_additional_browser_args(browser_args())
         .with_initialization_script_for_main_only(script, false)
         .with_ipc_handler(move |req| {
             let body = req.body();
             if let Some(s) = body.strip_prefix("s:") {
-                let _ = std::fs::write(&path, parse_settings(s));
+                let _ = write_atomic(&path, &parse_settings(s));
             } else if body == "fs" {
                 let _ = ipc_proxy.send_event(Ui::ToggleFullscreen);
+            } else if body == "mini:1" || body == "mini:0" {
+                let _ = ipc_proxy.send_event(Ui::Mini(body == "mini:1"));
+            } else if body == "drag" {
+                let _ = ipc_proxy.send_event(Ui::Drag);
+            } else if body == "shown" {
+                let _ = ipc_proxy.send_event(Ui::Shown);
             } else if let Some(h) = body.strip_prefix("h:") {
                 if h.len() <= HISTORY_MAX {
-                    let _ = std::fs::write(&history, h);
+                    let _ = write_atomic(&history, h);
                 }
             } else if body == "update" {
                 // Fixed URLs, never one from the page. If the exe can't be replaced (offline, no write
@@ -316,6 +372,9 @@ fn main() -> wry::Result<()> {
 
     // Window is fullscreen while the player is fullscreen or the user pressed F11.
     let (mut element_fs, mut user_fs, mut minimized) = (false, false, false);
+    // While mini: where the window was, its size and whether it was maximized.
+    let mut restore = None;
+    let mut splash = Some(splash_window);
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         let before = element_fs || user_fs;
@@ -323,6 +382,42 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Ui::ElementFullscreen(on)) => element_fs = on,
             Event::UserEvent(Ui::ToggleFullscreen) => user_fs = !user_fs,
             Event::UserEvent(Ui::Exit) => *control_flow = ControlFlow::Exit,
+            // Same window, so one taskbar button with the app's name and icon. Size and place are fixed here,
+            // never taken from the page.
+            Event::UserEvent(Ui::Mini(true)) if restore.is_none() => {
+                if element_fs || user_fs {
+                    window.set_fullscreen(None);
+                    (element_fs, user_fs) = (false, false);
+                }
+                let pos = window.outer_position().unwrap_or_default();
+                restore = Some((pos, window.inner_size(), window.is_maximized()));
+                window.set_maximized(false);
+                window.set_decorations(false);
+                window.set_always_on_top(true);
+                window.set_inner_size(LogicalSize::new(MINI.0, MINI.1));
+                if let Some(m) = window.current_monitor() {
+                    // shortcut: a fixed bottom margin for the taskbar, not the monitor's work area; read rcWork
+                    // (GetMonitorInfo) if a side or top taskbar covers the mini window.
+                    let (p, s, k) = (m.position(), m.size(), m.scale_factor());
+                    let x = p.x + s.width as i32 - ((MINI.0 + 16.0) * k) as i32;
+                    let y = p.y + s.height as i32 - ((MINI.1 + 64.0) * k) as i32;
+                    window.set_outer_position(PhysicalPosition::new(x, y));
+                }
+            }
+            Event::UserEvent(Ui::Mini(false)) => {
+                if let Some((pos, size, maximized)) = restore.take() {
+                    window.set_always_on_top(false);
+                    window.set_decorations(true);
+                    window.set_inner_size(size);
+                    window.set_outer_position(pos);
+                    window.set_maximized(maximized);
+                }
+            }
+            Event::UserEvent(Ui::Drag) if restore.is_some() => drop(window.drag_window()),
+            Event::UserEvent(Ui::Shown) => splash = None, // dropping it closes it
+            Event::RedrawRequested(id) if splash.as_ref().is_some_and(|w| w.id() == id) => {
+                splash::paint(splash.as_ref().unwrap())
+            }
             // Minimized: hide the webview (pages get visibilitychange -> "pause when minimized")
             // and let WebView2 trim memory; restored: visible and full speed again.
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } if window.is_minimized() != minimized => {
@@ -342,33 +437,4 @@ fn main() -> wry::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn nav_filter() {
-        assert!(allowed("https://www.hdfilmcehennemi.nl/film/x"));
-        assert!(!allowed("https://ads.example.com/"));
-    }
-
-    #[test]
-    fn settings_clamped() {
-        assert_eq!(parse_settings(""), "100,0,100,100,100,100,0,0,0,0");
-        assert_eq!(parse_settings("999,5,10,120,abc,75,1,9,7,1"), "400,1,50,120,100,75,1,6,3,1");
-        assert_eq!(parse_settings("1);alert(1"), "100,0,100,100,100,100,0,0,0,0");
-    }
-
-    #[test]
-    fn history_is_a_string_literal() {
-        assert_eq!(js_string(r#"[{"t":"a\b"}]"#), r#""[{\"t\":\"a\\b\"}]""#);
-        // a hostile file cannot close the literal or break the line
-        assert_eq!(js_string("\");alert(1)//\n\u{2028}</"), r#""\");alert(1)//\u000a\u2028\u003c/""#);
-    }
-
-    #[test]
-    fn block_rules() {
-        let a = browser_args();
-        assert!(a.contains("MAP *.doubleclick.net ~NOTFOUND"));
-        assert!(!a.contains("hdfilmcehennemi"));
-    }
-}
+mod tests;

@@ -3,14 +3,22 @@ fn main() {
     println!("cargo:rerun-if-changed=assets/app.ico");
     println!("cargo:rerun-if-changed=assets/splash.png");
     // Site favicon -> exe icon (resource id 1, also used for the window icon).
-    winresource::WindowsResource::new()
-        .set_icon("assets/app.ico")
-        .compile()
-        .expect("icon resource");
     // Site's 192px app icon -> base64, inlined into the splash as a data: URL.
     let png = std::fs::read("assets/splash.png").expect("splash icon");
-    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("splash.b64");
-    std::fs::write(out, base64(&png)).expect("splash.b64");
+    let out = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).to_path_buf();
+    std::fs::write(out.join("splash.b64"), base64(&png)).expect("splash.b64");
+    // ...and as icon resource 2 (an .ico may hold a PNG as is): the window draws it before WebView2 can.
+    let mut ico = vec![0, 0, 1, 0, 1, 0, 192, 192, 0, 0, 1, 0, 32, 0];
+    ico.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    ico.extend_from_slice(&22u32.to_le_bytes());
+    ico.extend_from_slice(&png);
+    let splash_ico = out.join("splash.ico");
+    std::fs::write(&splash_ico, ico).expect("splash.ico");
+    winresource::WindowsResource::new()
+        .set_icon("assets/app.ico")
+        .set_icon_with_id(splash_ico.to_str().expect("path"), "2")
+        .compile()
+        .expect("icon resource");
 }
 
 fn base64(data: &[u8]) -> String {

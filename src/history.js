@@ -26,10 +26,12 @@
     if (now || Date.now() - histSaved > 10000) { histSaved = Date.now(); window.ipc.postMessage('h:' + j); }
   };
   window.addEventListener('pagehide', () => { if (histSaved) histSave(true); });
+  const histGone = new Set(); // removed on this page: its still-playing video must not add it straight back
   const histDelete = (k) => {
     const now = Date.now();
     for (const d in HDEL) if (!(now - HDEL[d] < 30 * 864e5)) delete HDEL[d];
     HDEL[k] = now;
+    histGone.add(k);
     localStorage.setItem('hdxdel', JSON.stringify(HDEL));
     H = H.filter((x) => x.k !== k);
     histSave(true);
@@ -40,6 +42,41 @@
   // the Turkish and original names: "Odyssey izle The Odyssey" -> "Odyssey - The Odyssey").
   const histTitle = (s) => s.replace(/\s+/g, ' ').replace(/\s*\(\d{4}\)\s*$/, '').replace(/\s+\d+\. Sezon \d+\. Bölüm.*$/i, '')
     .replace(/\s+izle\s*$/i, '').replace(/\s+izle\s+/i, ' - ').trim();
+  // A film's / series' page -> its poster: the first cover or poster image on it is its own.
+  const histPosterOf = (html) => {
+    const m = String(html).match(/\/images\/list\/(?:cover|poster)\/[\w\-@.]+?\.(?:webp|jpe?g|png|avif)/);
+    return m ? m[0].replace('/list/cover/', '/list/poster/') : '';
+  };
+  // Sidebar posters as small data: URLs too, so a new page shows them in its first frame (Cache Storage is async).
+  let histPics = {};
+  try { histPics = JSON.parse(localStorage.getItem('hdxpic') || '{}') || {}; } catch (e) { /* made again */ }
+  function histThumb(i, src) {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'), k = Math.max(120 / img.width, 180 / img.height);
+      c.width = 120; c.height = 180; // the 60x90 card at 2x
+      c.getContext('2d').drawImage(img, (120 - img.width * k) / 2, (180 - img.height * k) / 2, img.width * k, img.height * k);
+      const keep = {}; // only posters still in the list
+      for (const x of H) if (histPics[x.i]) keep[x.i] = histPics[x.i];
+      keep[i] = c.toDataURL('image/webp', 0.8);
+      histPics = keep;
+      try { localStorage.setItem('hdxpic', JSON.stringify(keep)); } catch (e) { /* full: Cache Storage still has it */ }
+    };
+    img.src = src;
+  }
+  // Saved without a poster (a version lost the address): read it from its page, once per page.
+  const histHealing = new Set();
+  function histHeal(x) {
+    if (histHealing.has(x.k)) return;
+    histHealing.add(x.k);
+    fetch(location.origin + x.k).then((r) => r.text()).then((t) => {
+      const i = histPosterOf(t), e = H.find((y) => y.k === x.k);
+      if (!i || !e || e.i) return;
+      e.i = i;
+      histSave(true);
+      if (histRender) histRender();
+    }).catch(() => { /* next page tries again */ });
+  }
   const histLeft = (x) => {
     if (!x.dur) return 'Başlanmadı';
     const left = x.dur - x.pos;
@@ -58,10 +95,17 @@
     Object.assign(e, { p: location.pathname, e: `${se[1]}. Sezon ${se[2]}. Bölüm`, at: Date.now(), pos: 0, dur: 0 });
     H = [e, ...H.filter((x) => x !== e)];
     histSave(true);
+    if (histRender) histRender();
   }
-  // Called with the playing video's position (top: from the player frame's live meter).
+  // Called about once a second with the playing video's position (top: from the player frame's live meter).
+  // Joins the list after 10 s actually played on this page: a seek or a resume point doesn't count.
+  let histPlayed = 0, histLast = -1;
   function watched(pos, dur) {
-    if (!(dur > 120 && isFinite(dur) && pos >= 10)) return; // a real film/episode, actually started
+    if (!(dur > 120 && isFinite(dur))) return; // a real film/episode, not a trailer
+    const step = pos - histLast;
+    histLast = pos;
+    if (step > 0 && step < 3) histPlayed += step; // a seek jumps further, a pause adds nothing
+    if (histPlayed < 10) return;
     const h1 = document.querySelector('h1');
     if (!h1 || !/^\/[\w\-/]+\/$/.test(location.pathname)) return;
     // Episode URLs vary (bolum-3/, bolum-3-hd1/, bolum-2604/): the series is the /dizi/<name>/ part,
@@ -69,12 +113,14 @@
     const ser = location.pathname.match(/^(\/dizi\/[\w-]+\/)sezon-(\d+)\/bolum-(\d+)/);
     const se = h1.textContent.match(/(\d+)\.\s*Sezon\s*(\d+)\.\s*Bölüm/i) || (ser && [0, ser[2], ser[3]]);
     const k = ser ? ser[1] : location.pathname;
+    if (histGone.has(k)) return;
     let e = H.find((x) => x.k === k);
     const fresh = !e || e.p !== location.pathname, moved = !H.length || H[0].k !== k;
-    if (fresh) {
-      const cover = document.querySelector('img[src*="/images/list/cover/"]');
-      e = { k, p: location.pathname, t: histTitle(h1.textContent), e: se ? `${se[1]}. Sezon ${se[2]}. Bölüm` : '',
-        i: cover ? new URL(cover.src).pathname.replace('/list/cover/', '/list/poster/') : '' };
+    if (fresh) e = { k, p: location.pathname, t: histTitle(h1.textContent), e: se ? `${se[1]}. Sezon ${se[2]}. Bölüm` : '', i: '' };
+    if (!e.i) { // posters.js swaps the page's image for a local copy and keeps the address in data-hdx-src
+      const cover = document.querySelector('img[data-hdx-src*="/images/list/cover/"], img[src*="/images/list/cover/"]');
+      const src = cover && (cover.getAttribute('data-hdx-src') || cover.src);
+      e.i = src ? new URL(src).pathname.replace('/list/cover/', '/list/poster/') : '';
     }
     Object.assign(e, { at: Date.now(), pos, dur });
     H = [e, ...H.filter((x) => x.k !== k)].slice(0, 20);
@@ -88,6 +134,31 @@
 
   // Episodes of a series, read from its page (cached 6 h: new episodes come out weekly).
   const EP_PATH = /^\/dizi\/[\w-]+\/sezon-\d+\/bolum-[\w-]+\/$/;
+  // Where an episode sits in the list: by address, else by its "N. Sezon N. Bölüm" (addresses vary: bolum-6-hd1/).
+  const epIndex = (l, p, label) => {
+    const i = l.findIndex((e) => e.p === p), se = !(i >= 0) && String(label).match(/(\d+)\.\s*Sezon\s*(\d+)\.\s*Bölüm/i);
+    return se ? l.findIndex((e) => e.s === +se[1] && e.n === +se[2]) : i;
+  };
+  const EP_MONTHS = ['ocak', 'şubat', 'mart', 'nisan', 'mayıs', 'haziran', 'temmuz', 'ağustos', 'eylül', 'ekim', 'kasım', 'aralık'];
+  // The list's release date ("03 Şubat 2011") -> local midnight ms, 0 if it isn't one.
+  const epDate = (d) => {
+    const m = String(d).match(/^(\d{1,2}) (\S+) (\d{4})$/), mon = m ? EP_MONTHS.indexOf(m[2].toLocaleLowerCase('tr-TR')) : -1;
+    return mon < 0 ? 0 : new Date(+m[3], mon, +m[1]).getTime();
+  };
+  // Newest episode after position i released after the day you last watched (at), else null.
+  const epNewSince = (l, i, at) => {
+    const day = new Date(at), after = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+    return l.slice(i + 1).filter((x) => epDate(x.d) >= after).pop() || null;
+  };
+  // Next episode after the one on this page, for the end-of-episode countdown (watch.js).
+  let epNext = null;
+  function histNext() {
+    const ser = location.pathname.match(/^(\/dizi\/[\w-]+\/)sezon-\d+\/bolum-[\w-]+\/$/), h1 = document.querySelector('h1');
+    if (ser && h1) histEpisodes(ser[1]).then((all) => {
+      const l = all.filter((e) => EP_PATH.test(e.p)), i = epIndex(l, location.pathname, h1.textContent);
+      epNext = (i >= 0 && l[i + 1]) || null;
+    });
+  }
   const epMem = {};
   function histEpisodes(k) {
     if (epMem[k]) return epMem[k];
@@ -147,9 +218,14 @@
     tg.onclick = () => open(!eps.classList.contains('o'), true);
     histEpisodes(x.k).then((all) => {
       const l = all.filter((e) => EP_PATH.test(e.p));
-      const se = x.e.match(/(\d+)\. Sezon (\d+)\. Bölüm/);
-      let i = l.findIndex((e) => e.p === x.p);
-      if (i < 0 && se) i = l.findIndex((e) => e.s === +se[1] && e.n === +se[2]);
+      const i = epIndex(l, x.p, x.e), fresh = i >= 0 && epNewSince(l, i, x.at);
+      if (fresh) {
+        const nw = document.createElement('span');
+        nw.className = 'nw';
+        nw.textContent = 'Yeni bölüm';
+        nw.title = `${fresh.s}. Sezon ${fresh.n}. Bölüm çıktı (${fresh.d})`;
+        it.querySelector('.e').append(nw);
+      }
       const go = (b, e, label) => {
         if (!e) return;
         b.disabled = false;
@@ -199,13 +275,13 @@
       .n svg{opacity:0;transform:scale(.4);transition:opacity .2s,transform .2s}
       .n:hover svg,.n:focus-visible svg{opacity:1;transform:none}
       .n[hidden]{display:none}
-      .it{position:relative;border-radius:8px;margin-bottom:2px}
+      .it{position:relative;border-radius:8px;margin-bottom:2px;transition:background .15s}
       /* remove: a small x on hover, then "Emin misiniz?" over the card */
-      .del{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:6px;background:#202020e6;color:#a8a8a8;
+      .del{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:6px;background:none;color:#a8a8a8;
         opacity:0;transition:opacity .15s,background .15s,color .15s}
       .del svg{width:14px;height:14px}
       .it:hover .del,.del:focus-visible{opacity:1}
-      .del:hover{background:#3a3a3a;color:#fff}
+      .del:hover{color:#fff}
       .ask{position:absolute;inset:0;z-index:2;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;
         border-radius:8px;background:#181818eb;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);animation:ask .15s ease}
       .ask span{flex-basis:100%;text-align:center;font-weight:600}
@@ -217,18 +293,19 @@
       .it.cur{background:#ff7a0014;box-shadow:inset 3px 0 0 #ff7a00}
       a{color:inherit;text-decoration:none}
       a.c{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;transition:background .15s}
-      a.c:hover{background:#ffffff0f}
+      .it:not(.cur):hover{background:#ffffff0a}
       .i{width:60px;height:90px;border-radius:6px;background:#2a2a2a center/cover;box-shadow:0 2px 8px #0006;transition:transform .2s}
       a.c:hover .i{transform:scale(1.04)}
       b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
       .e{margin-top:3px;color:#ff7a00;font-size:12px;font-weight:600}
+      .nw{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#ff7a00;color:#1a1a1a;font-size:10.5px;line-height:16px;vertical-align:1px}
       .bar{height:3px;margin-top:8px;border-radius:2px;background:#ffffff1f;overflow:hidden}
       .bar i{display:block;height:100%;background:#ff7a00;transition:width .4s}
       .l{margin-top:4px;color:#8a8a8a;font-size:11.5px}
       .it.cur .l{color:#ff9a40}
       p{margin:0 4px;color:#8a8a8a}
       /* series: prev / episodes / next, then the fold-out list */
-      .ctl{display:flex;gap:4px;margin:-2px 8px 0 80px;padding-bottom:8px}
+      .ctl{display:flex;gap:4px;margin:0 8px 0 80px;padding-bottom:8px}
       .ctl button{height:26px;border-radius:6px;background:#ffffff0a;color:#c8c8c8;transition:background .15s,color .15s}
       .ctl button:hover:not(:disabled){background:#ffffff17;color:#fff}
       .ctl button:disabled{opacity:.3;cursor:default}
@@ -255,7 +332,15 @@
       a.ep small{color:#7a7a7a;font-size:11px}
       a.ep.cur{background:#ff7a001a;color:#ff7a00;font-weight:600}
       a.ep.cur small{color:#ff9a40}
-      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i,.eps,.eps.o,.tg svg,.del{transition:none}.ask{animation:none}.sc{scroll-behavior:auto}}
+      /* Apple-style picker: episodes settle at the middle, the ones toward the edges tilt away and fade */
+      @supports (animation-timeline:view()){
+        .sc{scroll-snap-type:y proximity}
+        a.ep{scroll-snap-align:center;animation:wheel linear both;animation-timeline:view()}
+        @keyframes wheel{
+          0%{opacity:.3;transform:perspective(420px) rotateX(48deg) scale(.86)}
+          30%,70%{opacity:1;transform:none}
+          100%{opacity:.3;transform:perspective(420px) rotateX(-48deg) scale(.86)}}}
+      @media (prefers-reduced-motion:reduce){aside,aside.o,.i,.n,.n svg,.bar i,.eps,.eps.o,.tg svg,.del{transition:none}.ask,a.ep{animation:none}.sc{scroll-behavior:auto}}
     </style><aside id="h" aria-label="Son izlenenler"><h2>Son izlenenler<button class="x" aria-label="Listeyi kapat">${HIST_ICON('M15 18l-6-6 6-6')}</button></h2>
       <div class="list"></div></aside>
     <button class="n" aria-label="Son izlenenleri aç" aria-controls="h">${HIST_ICON('M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2')}</button>`;
@@ -275,7 +360,10 @@
         a.href = location.origin + x.p;
         if (cur) a.setAttribute('aria-current', 'page');
         a.innerHTML = '<div class="i"></div><div><b></b><div class="e"></div><div class="bar"><i></i></div><div class="l"></div></div>';
-        if (x.i) a.querySelector('.i').style.backgroundImage = `url("${location.origin + x.i}")`;
+        const pic = a.querySelector('.i'), url = location.origin + x.i, show = (u) => { pic.style.backgroundImage = `url("${u}")`; };
+        if (histPics[x.i]) show(histPics[x.i]);
+        else if (x.i) (window.caches ? posterUrl(url) : Promise.reject()).then((u) => { show(u); histThumb(x.i, u); }, () => show(url));
+        else histHeal(x);
         a.querySelector('b').textContent = histTitle(x.t);
         a.querySelector('.e').textContent = x.e || 'Film';
         const row = { bar: a.querySelector('.bar i'), l: a.querySelector('.l'), cur };
@@ -312,9 +400,10 @@
     };
     histRender();
     // Content is centered at 1152px: keep 272px + a 16px gap free on the left (2*288 + 1152 = 1728),
+    // never more than that 288px (narrower, the site fills what's left: more would only squeeze it and leave a gap),
     // shifting the page only as much as needed. Too narrow for both: starts closed, opening overlays.
     const room = document.createElement('style');
-    room.textContent = 'html{transition:padding-left .28s cubic-bezier(.2,.8,.2,1)}html.hdxo{padding-left:max(0px,calc(1730px - 100vw))}';
+    room.textContent = 'html.hdxo{padding-left:clamp(0px,calc(1730px - 100vw),288px)}';
     const wide = matchMedia('(min-width:1181px)');
     const notch = r.querySelector('.n');
     const set = (open) => {
@@ -327,7 +416,28 @@
     r.querySelector('.x').onclick = () => { localStorage.setItem('hdxhopen', '0'); set(false); notch.focus(); };
     notch.onclick = () => { localStorage.setItem('hdxhopen', '1'); set(true); };
     wide.addEventListener('change', () => set(pref()));
+    // Already where it was on the last page: animated only from the first frame on (opening, closing).
+    aside.style.transition = 'none';
     set(pref());
-    document.head.append(room);
-    document.documentElement.append(host);
+    document.documentElement.append(room, host);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      aside.style.transition = '';
+      room.textContent += 'html{transition:padding-left .28s cubic-bezier(.2,.8,.2,1)}';
+    }));
+    // A card or episode under the mouse is fetched ahead, like the page's own links (inject.js).
+    const ahead = new Set([location.href]);
+    list.addEventListener('pointerover', (ev) => {
+      const a = ev.target.closest('a[href]');
+      if (!a || ahead.has(a.href) || !document.head) return;
+      ahead.add(a.href);
+      const s = document.createElement('script');
+      s.type = 'speculationrules';
+      s.textContent = JSON.stringify({ prefetch: [{ urls: [a.href], eagerness: 'immediate' }] });
+      document.head.append(s);
+    });
+  }
+  // In before the page paints (not at DOMContentLoaded): the page doesn't jump right, the list doesn't slide in.
+  if (isTop) {
+    if (document.documentElement) queueMicrotask(histBar); // after posters.js (spliced after this file) has run
+    else new MutationObserver((_, o) => document.documentElement && (o.disconnect(), histBar())).observe(document, { childList: true });
   }

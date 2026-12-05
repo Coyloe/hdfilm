@@ -22,23 +22,28 @@
   const push = history.pushState, to = (u) => u != null && new URL(u, location.href);
   if (isTop) history.pushState = function (s, t, u) { const n = to(u);
     return n && n.origin === location.origin && n.pathname !== location.pathname ? location.assign(n.href) : push.apply(this, arguments); };
+  // ...and fast: a link held under the mouse is fetched ahead (Chromium speculation rules, HTML only, ~5x faster).
+  if (isTop) document.addEventListener('DOMContentLoaded', () => { const r = document.createElement('script'); r.type = 'speculationrules';
+    r.textContent = JSON.stringify({ prefetch: [{ eagerness: 'moderate', where: { and: [{ href_matches: '/*' }, { not: { href_matches: ['/rplayer/*', '/*cikis*', '/*logout*'] } }] } }] });
+    document.head.append(r); });
+  // Player frame: keep 30 s of played video (rewinds) instead of all of it: less RAM over a long film.
+  // JW Player hands setup's hlsjsConfig to hls.js (measured; it ignores a longer forward buffer).
+  let jw;
+  if (!isTop) Object.defineProperty(window, 'jwplayer', { configurable: true, get: () => jw, set: (f) => { jw = typeof f !== 'function' ? f : new Proxy(f, { apply(t, self, a) {
+    const api = Reflect.apply(t, self, a);
+    if (api && api.setup && !api.__hdxb) { const setup = api.setup; api.__hdxb = 1; api.setup = function (c) {
+      return setup.call(this, Object.assign({}, c, { hlsjsConfig: Object.assign({ backBufferLength: 30 }, c && c.hlsjsConfig) })); }; }
+    return api; } }); } });
 
   // Count every media byte the page's player downloads (MSE), and keep its buffers for quality switches.
-  const sbs = new Set();
-  let netBytes = 0;
+  const sbs = new Set(); let netBytes = 0;
   try {
-    const SB = SourceBuffer.prototype;
-    const append = SB.appendBuffer;
-    SB.appendBuffer = function (d) {
-      sbs.add(this);
-      netBytes += (d && d.byteLength) || 0;
-      return append.apply(this, arguments);
-    };
+    const SB = SourceBuffer.prototype, append = SB.appendBuffer;
+    SB.appendBuffer = function (d) { sbs.add(this); netBytes += (d && d.byteLength) || 0; return append.apply(this, arguments); };
   } catch (e) { /* no MSE in this frame */ }
 
   // Rapidrame's player overlays a "VIP Sitemize Giriş" link to another site.
-  const noVip = document.createElement('style');
-  noVip.textContent = 'a.btn-vip{display:none!important}';
+  const noVip = Object.assign(document.createElement('style'), { textContent: 'a.btn-vip{display:none!important}' });
   document.addEventListener('DOMContentLoaded', () => document.head.appendChild(noVip));
 
   // ---------- splash: app-style loading screen on the first page of a session ----------
@@ -47,13 +52,11 @@
     const sp = document.createElement('div');
     sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
       :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;transition:opacity .25s ease}
-      canvas{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px;animation:in .45s cubic-bezier(.1,.9,.2,1) both}
+      canvas{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px} /* same spot as the window's own icon (main.rs) */
       svg{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:72px 0 0 -14px;animation:spin 1.6s linear infinite}
-      circle{fill:none;stroke:#ffffffb3;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:20 60;animation:arc 1.6s ease-in-out infinite}
-      @keyframes in{from{opacity:0;transform:scale(.92)}}
+      circle{fill:none;stroke:#ffffffb3;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:24 52} /* spins on the compositor only: no stutter */
       @keyframes spin{to{transform:rotate(360deg)}}
-      @keyframes arc{50%{stroke-dasharray:50 30}}
-      @media (prefers-reduced-motion:reduce){canvas,svg,circle{animation:none}}
+      @media (prefers-reduced-motion:reduce){svg{animation:none}}
     </style><canvas width="192" height="192"></canvas><svg viewBox="0 0 28 28" role="progressbar" aria-label="Yükleniyor"><circle cx="14" cy="14" r="12"/></svg>`;
     // Drawn on a canvas, not an <img>: Cloudflare's check page forbids data: images (CSP), a decoded Blob is not a fetch.
     createImageBitmap(new Blob([Uint8Array.from(atob('/*ICON*/'), (c) => c.charCodeAt(0))], { type: 'image/png' }))
@@ -61,19 +64,19 @@
     // Attach before the page paints anything (documentElement does not exist yet at injection time).
     const noBar = document.createElement('style');
     noBar.textContent = 'html{scrollbar-width:none}'; // hide the site's scrollbar behind the splash
-    const attach = () => document.documentElement && (document.documentElement.append(noBar, sp), true);
+    // A popover sits in the top layer, above the settings UI and the sidebar: never moved, so it never restarts (blinked).
+    const attach = () => document.documentElement && (document.documentElement.append(noBar, sp), sp.popover = 'manual', sp.showPopover(), true);
     if (!attach()) new MutationObserver((_, o) => attach() && o.disconnect()).observe(document, { childList: true });
+    requestAnimationFrame(() => requestAnimationFrame(() => window.ipc.postMessage('shown'))); // painted: the app's splash icon may go
     const challenge = () => /just a moment/i.test(document.title) || location.search.includes('__cf_chl');
     let gone = false;
     const hide = (done) => {
       if (gone) return;
-      gone = true;
-      if (done) launchSet('hdxs', '1');
+      gone = true; if (done) launchSet('hdxs', '1');
       sp.style.opacity = '0';
       setTimeout(() => { sp.remove(); noBar.remove(); }, 300);
     };
     document.addEventListener('DOMContentLoaded', () => {
-      setTimeout(() => document.documentElement.appendChild(sp), 0); // stay above the settings UI
       // Cloudflare's check runs behind the splash; it reloads into the site when passed. Still here after
       // 10 s means it wants a click, so step aside.
       if (challenge()) setTimeout(() => hide(false), 10000);
@@ -84,8 +87,7 @@
   }
 
   // ---------- audio: boost + compressor (only hooked once needed) ----------
-  let ctx;
-  const nodes = new WeakMap();
+  let ctx; const nodes = new WeakMap();
   function audio(v) {
     let n = nodes.get(v);
     if (!n) {
@@ -108,7 +110,7 @@
   }
 
   /*UP*/
-  /*HIST*/
+  /*HIST*/ /*WATCH*/ /*POST*/
 
   function video(v) {
     let b = S.br / 100, c = S.ct / 100, s = S.sat / 100;
@@ -116,8 +118,7 @@
     const f = b === 1 && c === 1 && s === 1 ? '' : `brightness(${b}) contrast(${c}) saturate(${s})`;
     // up 6 = AI (RTX): leave the video untouched so the NVIDIA driver's RTX Video Super Resolution
     // can upscale it; any CSS filter or our canvas takes the video off that path.
-    const ai = S.up === 6;
-    v.style.filter = ai ? '' : f;
+    const ai = S.up === 6; v.style.filter = ai ? '' : f;
     if (v.__spd !== S.spd) { v.playbackRate = S.spd / 100; v.__spd = S.spd; }
     audio(v);
     upscale(v);
@@ -173,8 +174,7 @@
   }
 
   // ---------- live meter: real bytes the player downloads, real decoded resolution ----------
-  let live = null;
-  let meter = 0;
+  let live = null, meter = 0;
   function startMeter() {
     if (meter) return;
     let last = netBytes;
@@ -201,7 +201,7 @@
 
   // Data saver: stop buffering while the window is minimized / hidden.
   document.addEventListener('visibilitychange', () => {
-    if (!S.bg || document.visibilityState !== 'hidden') return;
+    if (!S.bg || document.visibilityState !== 'hidden' || document.pictureInPictureElement) return; // PiP: keep playing
     document.querySelectorAll('video').forEach((v) => { if (!v.paused) { v.pause(); v.__hdxbg = 1; } });
   });
   document.addEventListener('visibilitychange', () => {
@@ -327,7 +327,7 @@
       ${withReload ? `<button class="f rl" title="Yenile">${ICON('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>')}</button>` : ''}
       <button class="f g" title="Ayarlar (F2)">${ICON(GEAR)}</button>
       <div class="p" role="dialog" aria-label="Ayarlar"><header><h3>Ayarlar</h3><button class="x">Sıfırla</button></header>
-      <section><h4>Kalite</h4>
+      <h4>Kalite</h4><section>
         <div class="q" role="radiogroup">${QN.map(([n], i) => `<button data-q="${i}" role="radio">${n}</button>`).join('')}</div>
         <p class="qn"></p>
         <div class="lv"><div class="lh"><span class="d"></span>Canlı<span class="st"></span><span class="rs"></span></div>
@@ -335,12 +335,12 @@
           <div class="ls"><span><b class="mb"></b> Mbps</span><span class="gb"></span><span><b class="tt"></b> indirildi</span></div></div>
           <p class="e">Video oynayınca indirilen veri burada canlı görünür.</p></div>
         ${tog(TOGGLES[2])}</section>
-      <section><h4>Upscaler</h4>
+      <h4>Upscaler</h4><section>
         <div class="u" role="radiogroup">${UPN.map((n, i) => `<button data-u="${i}" role="radio">${n}</button>`).join('')}</div>
         <p class="qn un"></p></section>
-      <section><h4>Görüntü</h4>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}</section>
-      <section><h4>Ses</h4>${row(ROWS[0])}${tog(TOGGLES[1])}</section>
-      <section><h4>Oynatma</h4>${row(ROWS[4])}</section>
+      <h4>Görüntü</h4><section>${tog(TOGGLES[0])}${ROWS.slice(1, 4).map(row).join('')}</section>
+      <h4>Ses</h4><section>${row(ROWS[0])}${tog(TOGGLES[1])}</section>
+      <h4>Oynatma</h4><section>${row(ROWS[4])}</section>
       <footer><kbd>F2</kbd> paneli açar, <kbd>F11</kbd> tam ekran yapar</footer></div>`;
     const panel = root.querySelector('.p');
     const gear = root.querySelector('.g');
@@ -362,7 +362,7 @@
       TOGGLES.forEach(([k]) => { root.getElementById(k).checked = !!S[k]; });
       ub.forEach((b) => { b.classList.toggle('on', +b.dataset.u === S.up); b.setAttribute('aria-checked', +b.dataset.u === S.up); });
       qb.forEach((b) => { b.classList.toggle('on', +b.dataset.q === S.q); b.setAttribute('aria-checked', +b.dataset.q === S.q); });
-      qbox.classList.toggle('off', qLevels === 1);
+      qbox.classList.toggle('off', qLevels === 1); qbox.style.setProperty('--i', S.q); // sliding thumb
       ub[6].classList.toggle('off', !RTX);
       un.innerHTML = S.up === 6 ? (RTX ? `Görüntüyü NVIDIA'nın yapay zekâsı büyütür. NVIDIA App'te <b>RTX Video Süper Çözünürlük</b> açık olmalı. Bu modda görüntü ayarları uygulanmaz.`
           : 'AI modu <b>NVIDIA RTX</b> ekran kartı ister.')
@@ -441,7 +441,7 @@
     };
     // Language tabs reveal another group: check again after a tab click.
     document.addEventListener('click', (e) => { if (e.isTrusted && !e.target.closest('.alternative-link')) setTimeout(preferRapid, 300); });
-    const mount = () => { ui = makeUI(true); place(); preferRapid(); histVisit(); histBar(); };
+    const mount = () => { ui = makeUI(true); place(); preferRapid(); histVisit(); histNext(); };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
     else mount();
 
