@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-label="HDFilm Desktop: a lightweight Windows app for watching and keeping films">
+  <defs>
+    <radialGradient id="glow" cx="0.5" cy="0" r="0.75">
+      <stop offset="0" stop-color="#ff7a00" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#ff7a00" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="340" rx="18" fill="#161412"/>
+  <rect width="1280" height="340" rx="18" fill="url(#glow)"/>
+  <rect x="0.5" y="0.5" width="1279" height="339" rx="17.5" fill="none" stroke="#ffffff" stroke-opacity="0.08"/>
+  <g transform="translate(604 52)">
+    <rect width="72" height="72" rx="18" fill="#ff7a00"/>
+    <path d="M28 22 L54 36 L28 50 Z" fill="#161412"/>
+  </g>
+  <g font-family="'Segoe UI Variable Display','Segoe UI',-apple-system,Helvetica,Arial,sans-serif" text-anchor="middle">
+    <text x="640" y="200" font-size="56" font-weight="600" fill="#f2ede6">HDFilm <tspan font-weight="300" fill="#a79f94">Desktop</tspan></text>
+    <text x="640" y="246" font-size="21" fill="#a79f94">Watch without ads, sharpen the picture, keep your own library.</text>
+    <text x="640" y="298" font-size="15" letter-spacing="1" fill="#ff7a00">Rust  ·  WebView2  ·  Windows 10 and 11  ·  one small exe</text>
+  </g>
+</svg>
