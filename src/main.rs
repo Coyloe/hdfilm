@@ -361,6 +361,8 @@ fn main() -> wry::Result<()> {
                 let _ = ipc_proxy.send_event(Ui::Mini(body == "mini:1"));
             } else if body == "drag" {
                 let _ = ipc_proxy.send_event(Ui::Drag);
+            } else if let Some(id) = body.strip_prefix("dlcancel:").and_then(|id| id.parse().ok()) {
+                download::cancel(id);
             } else if body == "shown" {
                 let _ = ipc_proxy.send_event(Ui::Shown);
             } else if let Some(h) = body.strip_prefix("h:") {

@@ -32,7 +32,8 @@ The app's interface is in Turkish. Button names below are shown as they appear i
 - **Recently watched:** A sidebar with posters, your episode and remaining time, an episode list per series, and a "Yeni bölüm" (new episode) label.
 
 ### Library and downloads
-- **İndir (download) panel:** Opens the site's own download page inside the app. Downloads keep running in the background while you watch, show progress in the settings panel and are saved to your Library folder.
+- **İndir (download) panel:** Opens the site's own download page inside the app. Downloads keep running in the background while you watch, show progress in the settings panel, can be cancelled there, and are saved to your Library folder.
+- **Videoyu indir (download video):** When a video is playing, this title bar button opens the bundled StreamDownloader with the video already filled in. It is packed inside `hdfilm.exe` and saves to your Downloads folder. It needs [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org) installed (`winget install yt-dlp.yt-dlp` and `winget install Gyan.FFmpeg`).
 - **Kitaplık (Library):** Pick a folder of films and series (`.mp4 .mkv .webm .avi`). It is scanned including subfolders and watched for changes. Titles, seasons and episodes are read from file names; posters come from TVMaze (series) and Wikipedia (films) and work offline.
 - **Built-in player:** Plays MP4, WebM and MKV inside the app, resumes where you left off, offers next episode, audio track selection and `.srt` / `.vtt` subtitles. Files it cannot play (AVI, AC3/DTS MKV) can be opened in an external player.
 
@@ -88,6 +89,7 @@ Output: `target\release\hdfilm.exe`
 | `src/library.rs`, `src/names.rs`, `src/covers.rs` | Library database, file name parsing, posters |
 | `src/download.rs`, `src/download.js` | Download panel |
 | `src/splash.rs` | Splash screen |
+| `src/grab.rs`, `downloader/` | "Videoyu indir" button and the bundled StreamDownloader (C#, built by `build.rs`) |
 
 ## Notes
 

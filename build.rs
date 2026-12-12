@@ -14,11 +14,25 @@ fn main() {
     ico.extend_from_slice(&png);
     let splash_ico = out.join("splash.ico");
     std::fs::write(&splash_ico, ico).expect("splash.ico");
+    downloader(&out);
     winresource::WindowsResource::new()
         .set_icon("assets/app.ico")
         .set_icon_with_id(splash_ico.to_str().expect("path"), "2")
         .compile()
         .expect("icon resource");
+}
+
+/// Builds the bundled StreamDownloader with the C# compiler that ships with Windows.
+fn downloader(out: &std::path::Path) {
+    println!("cargo:rerun-if-changed=downloader");
+    let windows = std::env::var("WINDIR").expect("WINDIR");
+    let status = std::process::Command::new(format!(r"{windows}\Microsoft.NET\Framework64\v4.0.30319\csc.exe"))
+        .args(["/nologo", "/codepage:65001", "/target:winexe", "/optimize+", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", r"/win32icon:downloader\app.ico"])
+        .arg(format!("/out:{}", out.join("StreamDownloader.exe").display()))
+        .arg(r"downloader\*.cs")
+        .status()
+        .expect("csc.exe");
+    assert!(status.success(), "StreamDownloader did not compile");
 }
 
 fn base64(data: &[u8]) -> String {

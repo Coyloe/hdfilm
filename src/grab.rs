@@ -1,5 +1,6 @@
 //! Remembers the video stream the player is loading (.m3u8 or .mp4) and the page that loaded it, and hands
 //! both to the external StreamDownloader when the title bar's button is pressed. Neither comes from page scripts.
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use webview2_com::{
     ContentLoadingEventHandler, Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2_2, ICoreWebView2HttpRequestHeaders},
@@ -11,7 +12,19 @@ use windows::{
 };
 use wry::{WebView, WebViewExtWindows};
 
-const TOOL: &str = r"C:\Projeler\StreamDownloader\StreamDownloader.exe";
+/// StreamDownloader (downloader/, compiled by build.rs), carried inside the app's exe.
+const TOOL: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/StreamDownloader.exe"));
+
+/// Unpacks StreamDownloader into %LOCALAPPDATA%\hdfilm and returns where it is.
+fn unpack() -> Option<PathBuf> {
+    let dir = Path::new(&std::env::var_os("LOCALAPPDATA")?).join("hdfilm");
+    let path = dir.join("StreamDownloader.exe");
+    if std::fs::read(&path).ok().as_deref() != Some(TOOL) {
+        // A copy that is still open can't be replaced: that one is started again.
+        let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, TOOL));
+    }
+    path.exists().then_some(path)
+}
 
 /// How good an address is: a master playlist lists every quality and sound track, so it beats the rest.
 const MP4: u8 = 1;
@@ -62,7 +75,7 @@ fn header(headers: &ICoreWebView2HttpRequestHeaders, name: &str) -> String {
 }
 
 fn show_button(bar: &ICoreWebView2, on: bool) {
-    let _ = unsafe { bar.ExecuteScript(&HSTRING::from(format!("window.setGrab&&setGrab({on})", on = on && std::path::Path::new(TOOL).exists())), None) };
+    let _ = unsafe { bar.ExecuteScript(&HSTRING::from(format!("window.setGrab&&setGrab({on})")), None) };
 }
 
 fn keep(rank: u8, url: String, page: String, bar: &ICoreWebView2) {
@@ -145,9 +158,10 @@ pub fn watch(site: &WebView, bar: &WebView) {
 /// Starts StreamDownloader with the stream address and, when known, its frame's page as arguments.
 pub fn launch() {
     let Some((_, url, page)) = FOUND.lock().ok().and_then(|f| f.clone()) else { return };
-    if std::process::Command::new(TOOL).arg(url).args((!page.is_empty()).then_some(page)).spawn().is_err() {
+    let started = unpack().and_then(|tool| std::process::Command::new(tool).arg(url).args((!page.is_empty()).then_some(page)).spawn().ok());
+    if started.is_none() {
         std::thread::spawn(|| {
-            rfd::MessageDialog::new().set_title("HDFilm").set_description(format!("İndirme programı açılamadı:\n{TOOL}")).show()
+            rfd::MessageDialog::new().set_title("HDFilm").set_description("İndirme programı açılamadı.").show()
         });
     }
 }

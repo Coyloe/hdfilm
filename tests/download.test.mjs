@@ -30,6 +30,7 @@ test('finished and stopped downloads say so', () => {
   assert.equal(dlText(d({ state: 2 })), 'İndirme bitti ✓');
   assert.equal(dlPct(d({ state: 2 })), 100);
   assert.match(dlText(d({ state: 1 })), /İndirme durdu/);
+  assert.equal(dlText(d({ state: 3 })), 'İndirme iptal edildi');
 });
 test('the panel keeps one bar and moves it', () => {
   const p = panel();

@@ -10,12 +10,14 @@
         r = document.createElement('div');
         r.className = 'dl';
         r.dataset.id = id;
-        r.innerHTML = '<div class="dn"></div><div class="dt"><i></i></div><p></p>';
+        r.innerHTML = '<div class="dn"></div><div class="dt"><i></i></div><p></p><button class="dc">İptal et</button>';
+        r.querySelector('.dc').onclick = () => { if (confirm('İndirme iptal edilsin mi?')) window.ipc.postMessage('dlcancel:' + id); };
         list.append(r);
       }
       r.querySelector('.dn').textContent = d.name;
       r.querySelector('i').style.width = dlPct(d) + '%';
       r.querySelector('p').textContent = dlText(d);
+      r.querySelector('.dc').hidden = d.state !== 0;
     });
   }
   // The film plays in a frame of another site, so the pause is passed down frame by frame.

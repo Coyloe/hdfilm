@@ -2,6 +2,7 @@
 //! app. The quality buttons, Cloudflare check and hourly limit stay the site's own: the panel only shows them.
 //! A closed panel that is still downloading is only hidden, so the file keeps coming while a film plays.
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -28,6 +29,19 @@ struct Meter {
     got: i64,
     speed: f64,
     done: bool,
+    cancelled: bool,
+}
+
+thread_local! {
+    /// The downloads still running, by row id, for the settings row's cancel button (UI thread only).
+    static RUNNING: RefCell<HashMap<usize, (ICoreWebView2DownloadOperation, Rc<RefCell<Meter>>)>> = RefCell::default();
+}
+
+/// Stops a download; WebView2 deletes the unfinished file.
+pub fn cancel(id: usize) {
+    let Some((op, meter)) = RUNNING.with(|r| r.borrow().get(&id).cloned()) else { return };
+    meter.borrow_mut().cancelled = true;
+    let _ = unsafe { op.Cancel() };
 }
 
 /// Bytes per second, smoothed so the number does not jump around.
@@ -53,11 +67,12 @@ fn report(pages: &[ICoreWebView2; 2], op: &ICoreWebView2DownloadOperation, m: &R
         if state.0 != 0 {
             m.done = true;
             busy.set(busy.get().saturating_sub(1));
+            RUNNING.with(|r| r.borrow_mut().remove(&m.id));
         } else if got > 0 {
             m.speed = smooth(m.speed, got - m.got, secs);
             (m.at, m.got) = (Instant::now(), got);
         }
-        let d = serde_json::json!({ "id": m.id, "name": m.name, "got": got, "total": total, "speed": m.speed, "state": state.0 });
+        let d = serde_json::json!({ "id": m.id, "name": m.name, "got": got, "total": total, "speed": m.speed, "state": if m.cancelled && state.0 == 1 { 3 } else { state.0 } });
         for (page, f) in pages.iter().zip(["hdxProgress", "hdxDownload"]) {
             let _ = page.ExecuteScript(&HSTRING::from(format!("window.{f}&&{f}({d})")), None);
         }
@@ -78,7 +93,8 @@ fn show_progress(webview: &WebView, site: ICoreWebView2, busy: Rc<Cell<u32>>) ->
         args.ResultFilePath(&mut path)?;
         let name = Path::new(&take_pwstr(path)).file_name().unwrap_or_default().to_string_lossy().into_owned();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        let meter = Rc::new(RefCell::new(Meter { id, name, at: Instant::now(), got: 0, speed: 0.0, done: false }));
+        let meter = Rc::new(RefCell::new(Meter { id, name, at: Instant::now(), got: 0, speed: 0.0, done: false, cancelled: false }));
+        RUNNING.with(|r| r.borrow_mut().insert(id, (op.clone(), meter.clone())));
         busy.set(busy.get() + 1);
         let mut token = 0;
         let (p, m, b) = (pages.clone(), meter.clone(), busy.clone());

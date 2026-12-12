@@ -105,6 +105,9 @@ input[type=range]:active::-webkit-slider-thumb{transform:scale(1.35)}
 .dt{height:4px;margin:8px 0 6px;border-radius:2px;background:var(--line);overflow:hidden}
 .dt i{display:block;width:0;height:100%;background:var(--ac);transition:width .4s linear}
 .dl p{padding:0}
+.dc{margin-top:8px;padding:6px 14px;border:1px solid var(--line);border-radius:4px;color:var(--t2)}
+.dc:hover{color:var(--tx);border-color:var(--ac)}
+.dc[hidden]{display:none}
 footer{padding-top:28px;color:var(--t3);font-size:12px}
 kbd{display:inline-block;min-width:18px;padding:0 5px;margin-right:2px;border-radius:4px;border:1px solid var(--line);
    color:var(--t2);font:600 11px/18px 'Segoe UI Variable Text','Segoe UI',sans-serif;text-align:center}
