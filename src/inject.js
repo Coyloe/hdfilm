@@ -46,44 +46,23 @@
   const noVip = Object.assign(document.createElement('style'), { textContent: 'a.btn-vip{display:none!important}' });
   document.addEventListener('DOMContentLoaded', () => document.head.appendChild(noVip));
 
-  // ---------- splash: app-style loading screen on the first page of a session ----------
+  // ---------- loading screen: the app's own (splash.rs) covers the site until the first page says it is ready ----------
   if (isTop && launchGet('hdxs') === null) {
-    // Like a Windows app launch: the site's own icon on the window color, a progress ring under it.
-    const sp = document.createElement('div');
-    sp.attachShadow({ mode: 'open' }).innerHTML = `<style>
-      :host{all:initial;position:fixed;inset:0;z-index:2147483647;background:#141414;transition:opacity .25s ease}
-      canvas{position:absolute;left:50%;top:50%;width:112px;height:112px;margin:-76px 0 0 -56px} /* same spot as the window's own icon (main.rs) */
-      svg{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:72px 0 0 -14px;animation:spin 1.6s linear infinite}
-      circle{fill:none;stroke:#ffffffb3;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:24 52} /* spins on the compositor only: no stutter */
-      @keyframes spin{to{transform:rotate(360deg)}}
-      @media (prefers-reduced-motion:reduce){svg{animation:none}}
-    </style><canvas width="192" height="192"></canvas><svg viewBox="0 0 28 28" role="progressbar" aria-label="Yükleniyor"><circle cx="14" cy="14" r="12"/></svg>`;
-    // Drawn on a canvas, not an <img>: Cloudflare's check page forbids data: images (CSP), a decoded Blob is not a fetch.
-    createImageBitmap(new Blob([Uint8Array.from(atob('/*ICON*/'), (c) => c.charCodeAt(0))], { type: 'image/png' }))
-      .then((b) => sp.shadowRoot.querySelector('canvas').getContext('2d').drawImage(b, 0, 0), () => {});
-    // Attach before the page paints anything (documentElement does not exist yet at injection time).
-    const noBar = document.createElement('style');
-    noBar.textContent = 'html{scrollbar-width:none}'; // hide the site's scrollbar behind the splash
-    // A popover sits in the top layer, above the settings UI and the sidebar: never moved, so it never restarts (blinked).
-    const attach = () => document.documentElement && (document.documentElement.append(noBar, sp), sp.popover = 'manual', sp.showPopover(), true);
-    if (!attach()) new MutationObserver((_, o) => attach() && o.disconnect()).observe(document, { childList: true });
-    requestAnimationFrame(() => requestAnimationFrame(() => window.ipc.postMessage('shown'))); // painted: the app's splash icon may go
     const challenge = () => /just a moment/i.test(document.title) || location.search.includes('__cf_chl');
     let gone = false;
-    const hide = (done) => {
+    const ready = (done) => {
       if (gone) return;
       gone = true; if (done) launchSet('hdxs', '1');
-      sp.style.opacity = '0';
-      setTimeout(() => { sp.remove(); noBar.remove(); }, 300);
+      window.ipc.postMessage('shown');
     };
     document.addEventListener('DOMContentLoaded', () => {
-      // Cloudflare's check runs behind the splash; it reloads into the site when passed. Still here after
-      // 10 s means it wants a click, so step aside.
-      if (challenge()) setTimeout(() => hide(false), 10000);
-      else setTimeout(() => hide(true), 1500); // don't wait for every poster image
+      // Cloudflare's check runs behind the loading screen; it reloads into the site when passed. Still here
+      // after 10 s means it wants a click, so step aside.
+      if (challenge()) setTimeout(() => ready(false), 10000);
+      else setTimeout(() => ready(true), 1500); // don't wait for every poster image
     });
-    window.addEventListener('load', () => { if (!challenge()) hide(true); });
-    setTimeout(() => { if (!challenge()) hide(false); }, 12000);
+    window.addEventListener('load', () => { if (!challenge()) ready(true); });
+    setTimeout(() => { if (!challenge()) ready(false); }, 12000);
   }
 
   // ---------- audio: boost + compressor (only hooked once needed) ----------
@@ -110,7 +89,7 @@
   }
 
   /*UP*/
-  /*HIST*/ /*WATCH*/ /*POST*/
+  /*HIST*/ /*WATCH*/ /*POST*/ /*ADS*/
 
   function video(v) {
     let b = S.br / 100, c = S.ct / 100, s = S.sat / 100;
@@ -326,7 +305,7 @@
     root.innerHTML = `<style>${css}</style>
       ${withReload ? `<button class="f rl" title="Yenile">${ICON('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>')}</button>` : ''}
       <button class="f g" title="Ayarlar (F2)">${ICON(GEAR)}</button>
-      <div class="p" role="dialog" aria-label="Ayarlar"><header><h3>Ayarlar</h3><button class="x">Sıfırla</button></header>
+      <div class="p" role="dialog" aria-label="Ayarlar"><header><h3>Ayarlar</h3><button class="x">Sıfırla</button></header><div class="dls"></div>
       <h4>Kalite</h4><section>
         <div class="q" role="radiogroup">${QN.map(([n], i) => `<button data-q="${i}" role="radio">${n}</button>`).join('')}</div>
         <p class="qn"></p>
@@ -370,7 +349,7 @@
       qn.innerHTML = QN[S.q][1] + ' ' + (qLevels > 1 ? `Bu kaynakta <b>${qLevels} kalite</b> var, seçim hemen uygulanır.`
         : qLevels === 1 ? `Bu kaynak <b>tek kalite</b> sunuyor. Kalite seçmek için player üstünden <b>Rapidrame</b>'yi seçin.`
         : 'Yalnızca birden fazla kalite sunan kaynaklarda (ör. <b>Rapidrame</b>) çalışır.');
-      renderLive();
+      renderLive(); renderDl($('.dls'));
     };
     // Live meter: only touches the DOM while the panel is open.
     let ymax = 1;
@@ -422,7 +401,7 @@
     // Notch while a video plays or while fullscreen (that is always the player).
     const notch = () => host.classList.toggle('n', !!document.fullscreenElement || localPlaying() || childPlaying);
     sync();
-    return { host, sync, toggle, notch, live: renderLive };
+    return { host, sync, toggle, notch, live: renderLive, dl: () => renderDl($('.dls')) };
   }
 
   if (isTop) {
@@ -456,16 +435,16 @@
       const h = document.createElement('div');
       const r = h.attachShadow({ mode: 'closed' });
       r.innerHTML = `<style>
-        div{position:fixed;top:18px;right:18px;z-index:2147483647;width:300px;box-sizing:border-box;padding:14px 16px;border-radius:8px;
-          border:1px solid #ffffff1f;background:#202020f0;box-shadow:0 16px 48px #00000073;color:#f3f3f3;
-          font:13px/1.4 'Segoe UI Variable Text','Segoe UI',sans-serif;animation:in .3s cubic-bezier(.1,.9,.2,1)}
+        div{position:fixed;top:18px;right:18px;z-index:2147483647;width:300px;box-sizing:border-box;padding:14px 16px;border-radius:4px;
+          border:1px solid #ffffff1f;background:#211e1bf0;box-shadow:0 16px 48px #00000073;color:#f2ede6;
+          font:13px/1.4 'Segoe UI Variable Text','Segoe UI',sans-serif;animation:in .3s cubic-bezier(.22,1,.36,1)}
         b{display:block;font-size:14px;font-weight:600;margin:0 24px 2px 0}
-        p{margin:0 0 12px;color:#a8a8a8}
+        p{margin:0 0 12px;color:#a79f94}
         button{font:inherit;border:0;cursor:pointer;border-radius:4px}
-        .d{padding:5px 14px;background:#ff7a00;color:#1a1a1a;font-weight:600}
+        .d{padding:5px 14px;background:#ff7a00;color:#161412;font-weight:600}
         .d:hover{background:#ff9233}
-        .x{position:absolute;top:8px;right:8px;width:28px;height:28px;background:none;color:#a8a8a8;font-size:14px}
-        .x:hover{background:#ffffff0f;color:#f3f3f3}
+        .x{position:absolute;top:8px;right:8px;width:28px;height:28px;background:none;color:#a79f94;font-size:14px}
+        .x:hover{background:#ffffff0f;color:#f2ede6}
         @keyframes in{from{opacity:0;transform:translateY(-8px)}}
         @media (prefers-reduced-motion:reduce){div{animation:none}}
       </style><div role="status"><button class="x" aria-label="Kapat">✕</button><b></b>
@@ -491,7 +470,7 @@
       .then((j) => {
         const tag = String(j.tag_name || '').replace(/^v/, '');
         launchSet('hdxu', /^\d+(\.\d+){0,2}$/.test(tag) && newer(tag, '/*V*/') ? tag : '');
-        // After the splash, so the notice is seen.
+        // After the loading screen, so the notice is seen.
         if (document.readyState === 'complete') setTimeout(showUpdate, 2000);
         else window.addEventListener('load', () => setTimeout(showUpdate, 2000));
       }, () => {}); // offline / rate-limited: try again next launch

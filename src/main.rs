@@ -1,14 +1,21 @@
 #![windows_subsystem = "windows"] // no console window
 
+mod covers;
+mod download;
+mod grab;
+mod library;
+mod names;
 mod splash;
+mod stream;
+mod titlebar;
 
 use std::path::PathBuf;
 use tao::{
     dpi::{LogicalSize, PhysicalPosition},
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
-    platform::windows::IconExtWindows,
-    window::{Fullscreen, Icon, Theme, WindowBuilder},
+    platform::windows::{IconExtWindows, WindowBuilderExtWindows},
+    window::{Fullscreen, Icon, ResizeDirection, Theme, WindowBuilder},
 };
 use webview2_com::{
     ContainsFullScreenElementChangedEventHandler,
@@ -30,13 +37,18 @@ enum Ui {
     Mini(bool),
     /// Move the borderless mini window with the mouse (its top strip).
     Drag,
-    /// The page's own splash is on screen (or the first page loaded): the window's splash icon can go.
+    /// The site is ready (or never will be): the loading screen can go.
     Shown,
+    /// A click on the app's own title bar.
+    Bar(titlebar::Cmd),
+    /// The local library changed: its state (JSON) for the Library view.
+    Library(String),
+    Download(Option<String>), // open the player's İndir page in the app's panel, or close it
 }
 
 /// Mini player window size (logical px), 16:9.
 const MINI: (f64, f64) = (480.0, 270.0);
-const BG: (u8, u8, u8, u8) = (20, 20, 20, 255); // matches the splash, so no white flash
+const BG: (u8, u8, u8, u8) = (22, 20, 18, 255); // matches the splash, so no white flash
 
 const URL: &str = "https://www.hdfilmcehennemi.nl/";
 const RELEASES: &str = "https://github.com/Coyloe/hdfilm/releases/latest";
@@ -57,7 +69,7 @@ const BLOCKED: &[&str] = &[
     "ad-maven.com", "admaven.com", "bidvertiser.com", "histats.com", "statcounter.com",
     "mc.yandex.ru", "mc.yandex.com", "hotjar.com", "clarity.ms", "scorecardresearch.com",
     "quantserve.com", "onesignal.com", "pushengage.com", "smartadserver.com", "adform.net",
-    "googletagmanager.com", "cloudflareinsights.com", "jwpltx.com", // seen on this site: analytics only
+    "fmhdfc.click", "googletagmanager.com", "cloudflareinsights.com", "jwpltx.com", // seen on this site: analytics only
 ];
 
 // (min, max, default) per setting; order matches K in inject.js.
@@ -75,12 +87,11 @@ const SETTINGS: [(u16, u16, u16); 10] = [
 ];
 
 fn browser_args() -> String {
-    let rules: Vec<String> =
-        BLOCKED.iter().map(|d| format!("MAP {d} ~NOTFOUND, MAP *.{d} ~NOTFOUND")).collect();
+    let rules: Vec<String> = BLOCKED.iter().map(|d| format!("MAP {d} ~NOTFOUND, MAP *.{d} ~NOTFOUND")).collect();
     // BackForwardCache off: a left page is freed instead of kept alive in RAM.
     format!(
         "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache \
-         --autoplay-policy=no-user-gesture-required --disable-background-networking \
+         --enable-blink-features=AudioVideoTracks --autoplay-policy=no-user-gesture-required --disable-background-networking \
          --disable-component-update --disable-sync --disable-extensions \
          \"--host-resolver-rules={}\"",
         rules.join(", ")
@@ -88,9 +99,7 @@ fn browser_args() -> String {
 }
 
 // Main frame may only stay on the site (it changes TLDs, so match by name).
-fn allowed(url: &str) -> bool {
-    url.starts_with("about:") || url.contains("hdfilmcehennemi")
-}
+fn allowed(url: &str) -> bool { url.starts_with("about:") || url.contains("hdfilmcehennemi") }
 
 /// Untrusted text (file or page IPC) -> clamped numbers, re-serialized.
 fn parse_settings(s: &str) -> String {
@@ -304,8 +313,8 @@ fn main() -> wry::Result<()> {
         .replace("/*HIST*/", include_str!("history.js"))
         .replace("/*WATCH*/", include_str!("watch.js"))
         .replace("/*POST*/", include_str!("posters.js"))
+        .replace("/*ADS*/", concat!(include_str!("ads.js"), include_str!("dlfmt.js"), include_str!("dlrow.js")))
         .replace("'/*H*/'", &js_string(&saved))
-        .replace("/*ICON*/", include_str!(concat!(env!("OUT_DIR"), "/splash.b64")))
         .replace("/*V*/", env!("CARGO_PKG_VERSION"))
         .replace("/*L*/", &launch_id());
 
@@ -313,29 +322,33 @@ fn main() -> wry::Result<()> {
     let proxy = event_loop.create_proxy();
     let ipc_proxy = event_loop.create_proxy();
     let update_proxy = event_loop.create_proxy();
-    let load_proxy = event_loop.create_proxy();
     let window = WindowBuilder::new()
         .with_title("HDFilm")
         .with_theme(Some(Theme::Dark))
         .with_background_color(BG)
         .with_window_icon(Icon::from_resource(1, None).ok())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_decorations(false) // the app draws its own title bar (titlebar.rs)
+        .with_undecorated_shadow(true) // Windows 11 shadow, and resizing from the sides and bottom
         .with_visible(false)
         .build(&event_loop)
         .expect("window");
     window.set_maximized(true);
     window.set_visible(true);
-    let splash_window = splash::open(&window, &event_loop, BG);
+    let k = window.scale_factor();
+    let splash_window = splash::open(&window, &event_loop, BG, (titlebar::HEIGHT * k) as i32);
 
     let mut context = WebContext::new(Some(data_dir()));
+    let size = window.inner_size().to_logical::<f64>(k);
+    let bar_proxy = event_loop.create_proxy();
+    let icon = include_str!(concat!(env!("OUT_DIR"), "/splash.b64"));
+    let bar = titlebar::build(&window, &mut context, size, icon, browser_args(), settings_path().with_file_name("posters"), move |c| drop(bar_proxy.send_event(Ui::Bar(c))))?;
+    let (lib_proxy, dl_proxy, close_proxy) = (event_loop.create_proxy(), event_loop.create_proxy(), event_loop.create_proxy());
+    let lib = library::start(settings_path().with_file_name(""), move |s| drop(lib_proxy.send_event(Ui::Library(s))));
     let webview = WebViewBuilder::new_with_web_context(&mut context)
+        .with_bounds(titlebar::bounds(size, true, false).1)
         .with_url(URL)
         .with_background_color(BG)
-        .with_on_page_load_handler(move |e, _| {
-            if matches!(e, wry::PageLoadEvent::Finished) {
-                let _ = load_proxy.send_event(Ui::Shown);
-            }
-        })
         .with_additional_browser_args(browser_args())
         .with_initialization_script_for_main_only(script, false)
         .with_ipc_handler(move |req| {
@@ -365,25 +378,53 @@ fn main() -> wry::Result<()> {
             }
         })
         .with_navigation_handler(|url| allowed(&url))
-        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny) // block popup ads
-        .build(&window)?;
+        .with_new_window_req_handler(move |url, _| { // only İndir opens, in the app's panel; other popups are ads
+            drop(download::page(&url).then(|| dl_proxy.send_event(Ui::Download(Some(url))))); wry::NewWindowResponse::Deny })
+        .build_as_child(&window)?;
     disable_tracking_prevention(&webview);
+    let late = event_loop.create_proxy();
+    splash::give_up(&webview, move || drop(late.send_event(Ui::Shown)));
     watch_element_fullscreen(&webview, proxy);
-
+    grab::watch(&webview, &bar); // the "Videoyu indir" button
     // Window is fullscreen while the player is fullscreen or the user pressed F11.
     let (mut element_fs, mut user_fs, mut minimized) = (false, false, false);
     // While mini: where the window was, its size and whether it was maximized.
     let mut restore = None;
     let mut splash = Some(splash_window);
+    let (mut library, mut last_drag, mut maximized, mut player_fs, mut dl) = (false, std::time::Instant::now(), None, false, download::Panels::default());
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        let before = element_fs || user_fs;
+        let before = element_fs || user_fs || player_fs;
+        let relayout = matches!(event, Event::UserEvent(_) | Event::WindowEvent { event: WindowEvent::Resized(_) | WindowEvent::Moved(_) | WindowEvent::ScaleFactorChanged { .. }, .. });
         match event {
+            Event::UserEvent(Ui::Bar(c)) => {
+                match c {
+                    titlebar::Cmd::Min => window.set_minimized(true),
+                    titlebar::Cmd::Max => window.set_maximized(!window.is_maximized()),
+                    titlebar::Cmd::Close => *control_flow = ControlFlow::Exit,
+                    // shortcut: a fixed 500 ms, not the user's double-click time (GetDoubleClickTime).
+                    titlebar::Cmd::Drag if last_drag.elapsed().as_millis() < 500 => window.set_maximized(!window.is_maximized()),
+                    titlebar::Cmd::Drag => {
+                        last_drag = std::time::Instant::now();
+                        let _ = window.drag_window();
+                    }
+                    titlebar::Cmd::Grab => grab::launch(),
+                    titlebar::Cmd::ResizeTop => drop(window.drag_resize_window(ResizeDirection::North)),
+                    titlebar::Cmd::Library(on) => (library, _) = (on, lib.send(library::Msg::State)),
+                    titlebar::Cmd::Lib(op) => drop(lib.send(library::Msg::Op(op))),
+                    titlebar::Cmd::Fullscreen(on) => player_fs = on, // the Library's player: the bar fills the screen
+                }
+                let _ = webview.set_visible(!library && !minimized);
+                if library { (dl.close(), splash = None); }
+                if !library {
+                    let _ = webview.focus(); // keys (space, F11) go to the player again
+                }
+            }
+            Event::UserEvent(Ui::Library(state)) => drop(bar.evaluate_script(&format!("window.libState&&libState({state})"))),
             Event::UserEvent(Ui::ElementFullscreen(on)) => element_fs = on,
             Event::UserEvent(Ui::ToggleFullscreen) => user_fs = !user_fs,
             Event::UserEvent(Ui::Exit) => *control_flow = ControlFlow::Exit,
-            // Same window, so one taskbar button with the app's name and icon. Size and place are fixed here,
-            // never taken from the page.
+            // Same window, so one taskbar button with the app's name and icon. Size and place fixed here, not by the page.
             Event::UserEvent(Ui::Mini(true)) if restore.is_none() => {
                 if element_fs || user_fs {
                     window.set_fullscreen(None);
@@ -392,7 +433,6 @@ fn main() -> wry::Result<()> {
                 let pos = window.outer_position().unwrap_or_default();
                 restore = Some((pos, window.inner_size(), window.is_maximized()));
                 window.set_maximized(false);
-                window.set_decorations(false);
                 window.set_always_on_top(true);
                 window.set_inner_size(LogicalSize::new(MINI.0, MINI.1));
                 if let Some(m) = window.current_monitor() {
@@ -407,7 +447,6 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Ui::Mini(false)) => {
                 if let Some((pos, size, maximized)) = restore.take() {
                     window.set_always_on_top(false);
-                    window.set_decorations(true);
                     window.set_inner_size(size);
                     window.set_outer_position(pos);
                     window.set_maximized(maximized);
@@ -415,23 +454,44 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Ui::Drag) if restore.is_some() => drop(window.drag_window()),
             Event::UserEvent(Ui::Shown) => splash = None, // dropping it closes it
-            Event::RedrawRequested(id) if splash.as_ref().is_some_and(|w| w.id() == id) => {
-                splash::paint(splash.as_ref().unwrap())
+            Event::UserEvent(Ui::Download(None)) => { dl.close(); let _ = webview.focus(); }
+            Event::UserEvent(Ui::Download(Some(u))) => {
+                let (close, s) = (close_proxy.clone(), webview.bounds().unwrap_or_default()); // relayout below sets the real bounds
+                dl.open(download::build(&window, &mut context, &u, s, browser_args(), settings_path().with_file_name("library.db"), &webview, move || drop(close.send_event(Ui::Download(None)))).ok());
             }
             // Minimized: hide the webview (pages get visibilitychange -> "pause when minimized")
             // and let WebView2 trim memory; restored: visible and full speed again.
             Event::WindowEvent { event: WindowEvent::Resized(_), .. } if window.is_minimized() != minimized => {
                 minimized = !minimized;
-                let _ = webview.set_visible(!minimized);
+                let _ = webview.set_visible(!minimized && !library);
                 let level = if minimized { MemoryUsageLevel::Low } else { MemoryUsageLevel::Normal };
                 let _ = webview.set_memory_usage_level(level);
+            }
+            // The site (or the Library) gets the keys when the window comes back (taskbar, Alt+Tab, restore).
+            Event::WindowEvent { event: WindowEvent::Focused(true), .. } => {
+                let _ = if library { bar.focus() } else if let Some(d) = dl.shown() { d.focus() } else { webview.focus() };
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
             _ => {}
         }
-        let after = element_fs || user_fs;
+        let after = element_fs || user_fs || player_fs;
         if after != before {
             window.set_fullscreen(after.then_some(Fullscreen::Borderless(None)));
+        }
+        if relayout {
+            // No bar in fullscreen or the mini player: the site fills the window.
+            let shown = !after && restore.is_none();
+            let (b, s) = titlebar::bounds(window.inner_size().to_logical(window.scale_factor()), shown, library && (shown || player_fs));
+            let _ = bar.set_bounds(b);
+            let _ = (webview.set_bounds(s), dl.shown().map(|d| d.set_bounds(s)));
+            let _ = bar.set_visible(shown || player_fs);
+            if let Some(w) = &splash {
+                splash::place(w, &window, if shown { (titlebar::HEIGHT * window.scale_factor()) as i32 } else { 0 });
+            }
+            if maximized != Some(window.is_maximized()) {
+                maximized = Some(window.is_maximized());
+                let _ = bar.evaluate_script(&format!("setMax({})", window.is_maximized()));
+            }
         }
     });
 }

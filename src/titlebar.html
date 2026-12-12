@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>HDFilm</title>
+<style>
+  :root{--bg:#161412;--line:#ffffff12;--ink:#f2ede6;--soft:#a79f94;--accent:#ff7a00}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);overflow:hidden;
+    font:12px/1 'Segoe UI Variable Text','Segoe UI',sans-serif;user-select:none;-webkit-user-select:none}
+  header{position:relative;display:flex;align-items:center;height:32px;border-bottom:1px solid var(--line)}
+  /* The top edge resizes the window (the WebView covers the window's own border there). */
+  #edge{position:absolute;inset:0 0 auto 0;height:4px;z-index:2;cursor:n-resize}
+  body.max #edge{display:none}
+  .brand{display:flex;align-items:center;gap:8px;padding:0 10px 0 12px;height:100%;pointer-events:none}
+  .brand img{width:16px;height:16px}
+  .brand b{font:600 12px/1 'Segoe UI Variable Display','Segoe UI',sans-serif;letter-spacing:.2px}
+  #lib{display:flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 8px;border:0;border-radius:4px;
+    background:transparent;color:var(--soft);font:inherit;cursor:pointer;transition:background .15s,color .15s}
+  #lib:hover{background:#ffffff0f;color:var(--ink)}
+  #lib[aria-pressed=true]{background:#ff7a0024;color:var(--accent)}
+  #lib svg{width:16px;height:16px}
+  #grab{height:24px;margin-left:6px;padding:0 10px;border:0;border-radius:4px;background:#ff7a0024;color:var(--accent);
+    font:inherit;cursor:pointer;transition:background .15s}
+  #grab:hover{background:#ff7a003d}
+  #drag{flex:1;height:100%}
+  .caps{display:flex;height:100%}
+  .caps button{width:46px;height:100%;border:0;background:transparent;color:var(--ink);cursor:default;
+    font:10px/1 'Segoe Fluent Icons','Segoe MDL2 Assets';transition:background .1s}
+  .caps button:hover{background:#ffffff14}
+  .caps button:active{background:#ffffff0c;color:var(--soft)}
+  .caps #close:hover{background:#c42b1c;color:#fff}
+  .caps #close:active{background:#c42b1cb0}
+  button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  main{display:none;height:calc(100% - 32px);overflow:auto;padding:28px 36px 48px;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+  body.lib main{display:block;animation:enter .32s cubic-bezier(.22,1,.36,1)}
+  @keyframes enter{from{opacity:0;transform:translateY(12px)}}
+  h1{margin:0 0 20px;padding-bottom:16px;border-bottom:1px solid #2e2a26;font:600 22px/28px 'Segoe UI Variable Display','Segoe UI',sans-serif;display:flex;align-items:center;gap:12px}
+  .empty{display:grid;place-items:center;gap:12px;margin-top:12vh;text-align:center;color:var(--soft);font-size:14px;line-height:1.5}
+  .empty svg{width:56px;height:56px;color:#3d3832}
+  .empty b{color:var(--ink);font-size:16px}
+  .tools{position:sticky;top:-28px;z-index:60;display:flex;align-items:center;gap:8px;margin:-8px -36px 20px;padding:12px 36px;
+    background:var(--bg)}
+  .tools button{flex:none;height:34px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:#ffffff0a;color:var(--ink);
+    font:600 12px/1 inherit;font-family:inherit;cursor:pointer;transition:background .15s}
+  .tools button:hover{background:#ffffff16}
+  .tools #pick{background:var(--accent);border-color:transparent;color:#161412}
+  .tools #pick:hover{background:#ff8f2a}
+  .search{position:relative;flex:0 1 340px;display:flex;align-items:center}
+  .search svg{position:absolute;left:11px;width:16px;height:16px;color:var(--soft);pointer-events:none}
+  #q{width:100%;height:34px;padding:0 12px 0 34px;border:1px solid var(--line);border-radius:4px;background:#ffffff0a;color:var(--ink);
+    font:13px/1 inherit;font-family:inherit;outline:none;transition:border-color .15s,background .15s}
+  #q::placeholder{color:#8a8278}
+  #q:focus{border-color:var(--accent);background:#ffffff0f}
+  #q::-webkit-search-cancel-button{filter:invert(1) opacity(.5)}
+  #status{flex:1;min-width:0;margin-left:8px;text-align:right;color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.4}
+  /* poster grid */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:28px 20px}
+  .card{position:relative;min-width:0}
+  .pc{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer;border-radius:4px}
+  .po{position:relative;aspect-ratio:2/3;border-radius:4px;overflow:hidden;background:#211e1b;
+    box-shadow:0 6px 18px #0006;transform:translateZ(0);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+  .pc:hover .po,.pc:focus-visible .po,.pc[aria-expanded=true] .po{transform:scale(1.05)}
+  .pc:focus-visible{outline:none}
+  .pc:focus-visible .po{outline:2px solid var(--accent);outline-offset:2px}
+  .po img{display:block;width:100%;height:100%;object-fit:cover}
+  .ph{display:grid;place-content:center;justify-items:center;gap:10px;height:100%;padding:14px;text-align:center;
+    background:radial-gradient(120% 80% at 50% 0%,#ff7a0014,transparent 60%),linear-gradient(160deg,#2e2a26,#161412);color:#5c554d}
+  .ph svg{width:40px;height:40px;color:#ff7a0066}
+  .ph span{color:#a79f94;font:600 13px/1.3 'Segoe UI Variable Display','Segoe UI',sans-serif;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .prog{position:absolute;inset:auto 0 0 0;height:3px;background:#ffffff26}
+  .prog::after{content:'';position:absolute;inset:0 auto 0 0;width:var(--p);background:var(--accent)}
+  .ok{position:absolute;top:8px;right:8px;display:grid;place-items:center;width:22px;height:22px;border-radius:50%;
+    background:var(--accent);color:#161412;box-shadow:0 2px 6px #0008}
+  .ok svg{width:13px;height:13px}
+  .nm{margin-top:10px;font-weight:600;font-size:13px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sub{margin-top:3px;color:var(--soft);font-size:11.5px;line-height:1.3}
+  #none{color:var(--soft);font-size:14px;margin-top:8vh;text-align:center}
+  /* episode picker: floats over the cards below */
+  .eps{position:absolute;top:calc(100% + 6px);left:0;z-index:50;width:max(100%,250px);max-height:320px;overflow:auto;
+    overscroll-behavior:contain;padding:0 6px 6px;border:1px solid #ffffff1a;border-radius:4px;background:#211e1b;
+    box-shadow:0 18px 40px #000c;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent;animation:pop .18s cubic-bezier(.22,1,.36,1)}
+  .eps.right{left:auto;right:0}
+  @keyframes pop{from{opacity:0;transform:translateY(-6px)}}
+  .eps h3{position:sticky;top:0;margin:0 -6px;padding:10px 14px 6px;background:#211e1b;color:#8a8278;
+    font-size:11px;font-weight:600}
+  .ep{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 8px;border:0;border-radius:4px;
+    background:none;color:#d6cfc5;font:12.5px/1.2 inherit;font-family:inherit;text-align:left;cursor:pointer;transition:background .15s,color .15s}
+  .ep:hover,.ep:focus-visible{background:#ffffff0f;color:#fff;outline:none}
+  .ep small{color:#8a8278;font-size:11px}
+  .ep.w span{color:#8a8278}
+  .ep.w small{color:var(--accent)}
+  /* right-click menu and the edit dialog */
+  #menu{position:fixed;z-index:100;min-width:210px;padding:4px;border:1px solid #ffffff1a;border-radius:4px;background:#211e1b;
+    box-shadow:0 12px 32px #000b;animation:pop .12s ease-out}
+  #menu button{display:block;width:100%;padding:8px 12px;border:0;border-radius:4px;background:none;color:var(--ink);
+    font:12.5px/1.2 inherit;font-family:inherit;text-align:left;cursor:pointer}
+  #menu button:hover,#menu button:focus-visible{background:#ff7a0024;color:var(--accent);outline:none}
+  #menu hr{margin:4px 6px;border:0;border-top:1px solid var(--line)}
+  dialog{width:min(440px,90vw);padding:22px;border:1px solid #ffffff1a;border-radius:4px;background:#211e1b;color:var(--ink);box-shadow:0 24px 60px #000c}
+  dialog::backdrop{background:#0009}
+  dialog h2{margin:0 0 16px;font:600 16px/1.2 'Segoe UI Variable Display','Segoe UI',sans-serif}
+  dialog form{display:grid;grid-template-columns:96px 1fr;gap:16px}
+  #e-art .po{width:96px;box-shadow:none}
+  #e-art .ph svg{width:28px;height:28px}
+  #e-art .ph span{display:none}
+  dialog label{display:block;margin-bottom:6px;color:var(--soft);font-size:12px}
+  #e-name{width:100%;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:#ffffff0a;color:var(--ink);font:13px/1 inherit;font-family:inherit;outline:none}
+  #e-name:focus{border-color:var(--accent)}
+  dialog button{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:4px;background:#ffffff0a;color:var(--ink);font:600 12px/1 inherit;font-family:inherit;cursor:pointer}
+  dialog button:hover{background:#ffffff16}
+  dialog .row{display:flex;gap:8px;justify-content:flex-end;grid-column:1/-1}
+  dialog .save{background:var(--accent);border-color:transparent;color:#161412}
+  #e-poster{margin-top:10px}
+  /* player: over the Library, under the bar (the whole screen in fullscreen) */
+  #player{position:fixed;inset:32px 0 0 0;z-index:200;background:#000;outline:none}
+  body.pfs header{display:none}
+  body.pfs #player{inset:0}
+  #pv{width:100%;height:100%;display:block;background:#000}
+  #pv::cue{background:#000a;color:#fff;font:600 clamp(16px,2.6vw,34px)/1.35 'Segoe UI',sans-serif;text-shadow:0 1px 3px #000}
+  .p-top,.p-bot{position:absolute;left:0;right:0;z-index:1;transition:opacity .25s}
+  /* subtitles move up over the controls while they show */
+  #pv::-webkit-media-text-track-container{transition:transform .25s}
+  #player:not(.idle) #pv::-webkit-media-text-track-container{transform:translateY(-96px)}
+  #player.idle{cursor:none}
+  #player.idle .p-top,#player.idle .p-bot{opacity:0;pointer-events:none}
+  .p-top{top:0;display:flex;align-items:center;gap:12px;padding:14px 18px 40px;background:linear-gradient(#000c,transparent)}
+  .p-top b{font:600 16px/1.2 'Segoe UI Variable Display','Segoe UI',sans-serif}
+  #p-ep{color:var(--accent);font-weight:600;font-size:13px}
+  .p-top .sp,.p-row .sp{flex:1}
+  .p-bot{bottom:0;padding:40px 20px 14px;background:linear-gradient(transparent,#000d)}
+  .pb{display:grid;place-items:center;min-width:36px;height:36px;padding:0 8px;border:0;border-radius:4px;background:none;color:#fff;
+    font:16px/1 'Segoe Fluent Icons','Segoe MDL2 Assets';cursor:pointer;transition:background .15s,color .15s}
+  .pb:hover{background:#ffffff1f}
+  .pb.txt{font:600 12.5px/1 'Segoe UI Variable Text','Segoe UI',sans-serif;padding:0 12px}
+  #player button:focus-visible,#player select:focus-visible,#player input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  #p-seek,#p-vol{-webkit-appearance:none;appearance:none;height:4px;margin:0;border-radius:2px;cursor:pointer;
+    background:linear-gradient(to right,var(--accent) var(--p,0%),#ffffff55 var(--p,0%),#ffffff55 var(--b,0%),#ffffff26 var(--b,0%))}
+  #p-seek{display:block;width:100%;transition:height .15s}
+  #p-seek:hover{height:6px}
+  #p-vol{width:90px;--b:0%;background:linear-gradient(to right,#fff var(--p,0%),#ffffff40 var(--p,0%))}
+  #p-seek::-webkit-slider-thumb,#p-vol::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 3px #ff7a0055}
+  #p-vol::-webkit-slider-thumb{width:12px;height:12px;box-shadow:none}
+  .p-row{display:flex;align-items:center;gap:6px;margin-top:10px}
+  #p-time{margin-left:8px;color:#d6cfc5;font-size:12.5px;font-variant-numeric:tabular-nums}
+  #p-next{display:flex;align-items:center;gap:8px;height:34px;padding:0 14px;border:0;border-radius:4px;background:var(--accent);color:#161412;
+    font:600 12.5px/1 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer;transition:background .15s}
+  #p-next:hover{background:#ff8f2a}
+  #p-next i{font:14px/1 'Segoe Fluent Icons','Segoe MDL2 Assets';font-style:normal}
+  #player select{height:34px;max-width:200px;padding:0 8px;border:1px solid #ffffff26;border-radius:4px;background:#0008;color:#fff;font:12.5px/1 inherit;font-family:inherit;cursor:pointer}
+  #player select option{background:#211e1b}
+  .p-msg{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;background:#000c;color:var(--soft);font-size:14px}
+  .p-msg b{color:var(--ink);font-size:17px}
+  .p-msg button{margin-top:8px;height:36px;padding:0 16px;border:0;border-radius:4px;background:var(--accent);color:#161412;font:600 13px/1 inherit;font-family:inherit;cursor:pointer}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head>
+<body>
+<header>
+  <div id="edge"></div>
+  <div class="brand"><img alt="" src="data:image/png;base64,/*ICON*/"><b>HDFilm</b></div>
+  <button id="lib" aria-pressed="false" title="Kitaplık">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-1.5zM9 3h3v18H9M15.5 4.2l2.9-.8 3.3 15.5-2.9.8z"/></svg>
+    Kitaplık
+  </button>
+  <button id="grab" hidden title="Oynayan videoyu indirme programında aç">Videoyu indir</button>
+  <div id="drag"></div>
+  <div class="caps">
+    <button id="min" aria-label="Simge durumuna küçült">&#xE921;</button>
+    <button id="max" aria-label="Ekranı kapla">&#xE922;</button>
+    <button id="close" aria-label="Kapat">&#xE8BB;</button>
+  </div>
+</header>
+<main id="main" aria-label="Kitaplık">
+  <h1>Kitaplık</h1>
+  <div class="tools">
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Kitaplıkta ara" aria-label="Kitaplıkta ara" autocomplete="off" spellcheck="false"></label>
+    <button id="scan" hidden>Yenile</button>
+    <button id="pick">Klasör seç</button>
+    <span id="status" role="status"></span>
+  </div>
+  <div id="grid" class="grid" role="list"></div>
+  <p id="none" hidden>Aramana uyan bir şey yok.</p>
+  <div class="empty" id="empty">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5V5a2 2 0 0 1 2-2h3v18H6a2 2 0 0 1-2-1.5zM9 3h3v18H9M15.5 4.2l2.9-.8 3.3 15.5-2.9.8z"/></svg>
+    <b>Kitaplığın boş</b>
+    <span id="emptyS">Film ve dizilerinin olduğu klasörü seç; yeni eklenenler kendiliğinden gelir.</span>
+  </div>
+</main>
+<div id="menu" role="menu" aria-label="Kart" hidden>
+  <button id="m-edit" role="menuitem">İsmi/Posteri düzenle</button>
+  <button id="m-watched" role="menuitem">İzlendi işaretle</button>
+  <hr>
+  <button id="m-reveal" role="menuitem">Dosya konumunu aç</button>
+</div>
+<dialog id="edit" aria-labelledby="e-title">
+  <h2 id="e-title">İsmi/Posteri düzenle</h2>
+  <form method="dialog">
+    <div id="e-art"></div>
+    <div><label for="e-name">Ad</label><input id="e-name" maxlength="200" autocomplete="off" spellcheck="false">
+      <button type="button" id="e-poster">Poster seç…</button></div>
+    <div class="row"><button value="cancel" formnovalidate>İptal</button><button value="save" class="save">Kaydet</button></div>
+  </form>
+</dialog>
+<section id="player" tabindex="-1" aria-label="Oynatıcı" hidden>
+  <video id="pv" preload="metadata" playsinline></video>
+  <div class="p-top">
+    <button class="pb" id="p-back" aria-label="Kitaplığa dön (Esc)">&#xE72B;</button>
+    <b id="p-title"></b><span id="p-ep"></span><span class="sp"></span>
+    <button class="pb txt" id="p-ext">Harici oynatıcıda aç</button>
+  </div>
+  <div class="p-msg" id="p-msg" hidden>
+    <b>Bu dosya uygulama içinde açılamıyor</b>
+    <span>Video ya da ses biçimi desteklenmiyor (ör. AC3/DTS ses).</span>
+    <button id="p-ext2">Harici oynatıcıda aç</button>
+  </div>
+  <div class="p-bot">
+    <input id="p-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="İlerleme">
+    <div class="p-row">
+      <button class="pb" id="p-play" aria-label="Oynat (Space)">&#xE768;</button>
+      <button class="pb" id="p-mute" aria-label="Sessiz (M)">&#xE767;</button>
+      <input id="p-vol" type="range" min="0" max="1" step="0.01" aria-label="Ses">
+      <span id="p-time">0:00 / 0:00</span>
+      <span class="sp"></span>
+      <button id="p-next" hidden>Sonraki Bölüm <i>&#xE893;</i></button>
+      <select id="p-audio" aria-label="Ses kanalı" hidden></select>
+      <select id="p-sub" aria-label="Altyazı"><option value="off">Altyazı kapalı</option><option value="file">Dosyadan yükle…</option></select>
+      <input id="p-file" type="file" accept=".srt,.vtt" hidden>
+      <button class="pb" id="p-fs" aria-label="Tam ekran (F)">&#xE740;</button>
+    </div>
+  </div>
+</section>
+<script>/*LIBVIEW*/</script>
+<script>/*PLAYER*/</script>
+<script>
+  const send = (m) => window.ipc.postMessage(m);
+  const lib = document.getElementById('lib');
+  const setLib = (on) => {
+    if (!on) playerClose();
+    document.body.classList.toggle('lib', on);
+    lib.setAttribute('aria-pressed', on);
+    send(on ? 'lib:1' : 'lib:0');
+  };
+  lib.onclick = () => setLib(!document.body.classList.contains('lib'));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && document.body.classList.contains('lib')) setLib(false); });
+  const grab = document.getElementById('grab');
+  grab.onclick = () => send('grab');
+  window.setGrab = (on) => { grab.hidden = !on; }; // from the app: a video stream was seen on this page
+  document.getElementById('min').onclick = () => send('min');
+  document.getElementById('max').onclick = () => send('max');
+  document.getElementById('close').onclick = () => send('close');
+  const drag = document.getElementById('drag');
+  drag.addEventListener('mousedown', (e) => { if (e.button === 0) send('drag'); }); // the app tells a double click
+  document.getElementById('edge').addEventListener('mousedown', (e) => { if (e.button === 0) send('resize'); });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  libMount();
+  playerMount();
+  // From the app: maximized or not (the button's icon and label).
+  window.setMax = (on) => {
+    document.body.classList.toggle('max', on);
+    const b = document.getElementById('max');
+    b.innerHTML = on ? '&#xE923;' : '&#xE922;';
+    b.setAttribute('aria-label', on ? 'Önceki boyutuna getir' : 'Ekranı kapla');
+  };
+</script>
+</body></html>

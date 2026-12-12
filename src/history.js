@@ -257,79 +257,78 @@
     const r = host.attachShadow({ mode: 'closed' });
     r.innerHTML = `<style>
       aside{position:fixed;left:0;top:0;bottom:0;z-index:2147483646;width:272px;box-sizing:border-box;padding:62px 12px 20px;overflow:auto;
-        background:#181818;border-right:1px solid #ffffff12;color:#f3f3f3;font:13px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;
+        background:#161412;border-right:1px solid #ffffff12;color:#f2ede6;font:13px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;
         scrollbar-width:thin;scrollbar-color:#ffffff30 transparent;transform:translateX(-100%);visibility:hidden;
-        transition:transform .28s cubic-bezier(.2,.8,.2,1),visibility 0s linear .28s}
-      aside.o{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
-      h2{margin:0 0 14px 4px;font:600 15px/20px 'Segoe UI Variable Display','Segoe UI',sans-serif;display:flex;align-items:center;gap:8px}
-      h2::before{content:'';width:3px;height:16px;border-radius:2px;background:#ff7a00}
+        transition:transform .28s cubic-bezier(.22,1,.36,1),visibility 0s linear .28s}
+      aside.o{transform:none;visibility:visible;transition:transform .28s cubic-bezier(.22,1,.36,1)}
+      h2{margin:0 4px 8px;padding-bottom:12px;border-bottom:1px solid #2e2a26;font:600 18px/24px 'Segoe UI Variable Display','Segoe UI',sans-serif;display:flex;align-items:center;gap:8px}
       button{font:inherit;color:inherit;border:0;padding:0;cursor:pointer;display:grid;place-items:center}
-      .x{margin-left:auto;width:28px;height:28px;border-radius:4px;background:none;color:#a8a8a8}
-      .x:hover{background:#ffffff0f;color:#f3f3f3}
+      .x{margin-left:auto;width:28px;height:28px;border-radius:4px;background:none;color:#a79f94}
+      .x:hover{background:#ffffff0f;color:#f2ede6}
       button:focus-visible,a:focus-visible{outline:2px solid #ff7a00;outline-offset:-2px}
       /* closed: an edge notch like the settings one; hover widens it and shows the icon */
       .n{position:fixed;left:0;top:50%;z-index:2147483646;width:7px;height:56px;margin-top:-28px;border-radius:0 10px 10px 0;
-        background:#ff7a00;color:#1b1b1b;opacity:.7;transition:width .2s cubic-bezier(.2,.8,.2,1),opacity .2s}
+        background:#ff7a00;color:#161412;opacity:.7;transition:width .2s cubic-bezier(.22,1,.36,1),opacity .2s}
       .n::before{content:'';position:absolute;top:-14px;bottom:-14px;left:0;right:-22px}
       .n:hover,.n:focus-visible{width:34px;opacity:1}
       .n svg{opacity:0;transform:scale(.4);transition:opacity .2s,transform .2s}
       .n:hover svg,.n:focus-visible svg{opacity:1;transform:none}
       .n[hidden]{display:none}
-      .it{position:relative;border-radius:8px;margin-bottom:2px;transition:background .15s}
+      .it{position:relative;border-bottom:1px solid #2e2a26;transition:background .15s}
       /* remove: a small x on hover, then "Emin misiniz?" over the card */
-      .del{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:6px;background:none;color:#a8a8a8;
+      .del{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:4px;background:none;color:#a79f94;
         opacity:0;transition:opacity .15s,background .15s,color .15s}
       .del svg{width:14px;height:14px}
       .it:hover .del,.del:focus-visible{opacity:1}
       .del:hover{color:#fff}
       .ask{position:absolute;inset:0;z-index:2;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;
-        border-radius:8px;background:#181818eb;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);animation:ask .15s ease}
+        border-radius:4px;background:#161412eb;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);animation:ask .15s ease}
       .ask span{flex-basis:100%;text-align:center;font-weight:600}
-      .ask button{padding:5px 14px;border-radius:6px;background:#ffffff14;font-size:12px;font-weight:600}
+      .ask button{padding:5px 14px;border-radius:4px;background:#ffffff14;font-size:12px;font-weight:600}
       .ask button:hover{background:#ffffff24}
-      .ask .yes{background:#ff7a00;color:#1a1a1a}
+      .ask .yes{background:#ff7a00;color:#161412}
       .ask .yes:hover{background:#ff9233}
       @keyframes ask{from{opacity:0}}
       .it.cur{background:#ff7a0014;box-shadow:inset 3px 0 0 #ff7a00}
       a{color:inherit;text-decoration:none}
-      a.c{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:8px;transition:background .15s}
+      a.c{display:grid;grid-template-columns:60px 1fr;gap:12px;align-items:center;padding:8px;border-radius:4px;transition:background .15s}
       .it:not(.cur):hover{background:#ffffff0a}
-      .i{width:60px;height:90px;border-radius:6px;background:#2a2a2a center/cover;box-shadow:0 2px 8px #0006;transition:transform .2s}
+      .i{width:60px;height:90px;border-radius:4px;background:#2e2a26 center/cover;box-shadow:0 2px 8px #0006;transition:transform .2s}
       a.c:hover .i{transform:scale(1.04)}
       b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-weight:600}
       .e{margin-top:3px;color:#ff7a00;font-size:12px;font-weight:600}
-      .nw{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#ff7a00;color:#1a1a1a;font-size:10.5px;line-height:16px;vertical-align:1px}
+      .nw{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;background:#ff7a00;color:#161412;font-size:10.5px;line-height:16px;vertical-align:1px}
       .bar{height:3px;margin-top:8px;border-radius:2px;background:#ffffff1f;overflow:hidden}
       .bar i{display:block;height:100%;background:#ff7a00;transition:width .4s}
-      .l{margin-top:4px;color:#8a8a8a;font-size:11.5px}
+      .l{margin-top:4px;color:#8a8278;font-size:11.5px}
       .it.cur .l{color:#ff9a40}
-      p{margin:0 4px;color:#8a8a8a}
+      p{margin:0 4px;color:#8a8278}
       /* series: prev / episodes / next, then the fold-out list */
       .ctl{display:flex;gap:4px;margin:0 8px 0 80px;padding-bottom:8px}
-      .ctl button{height:26px;border-radius:6px;background:#ffffff0a;color:#c8c8c8;transition:background .15s,color .15s}
+      .ctl button{height:26px;border-radius:4px;background:#ffffff0a;color:#d6cfc5;transition:background .15s,color .15s}
       .ctl button:hover:not(:disabled){background:#ffffff17;color:#fff}
       .ctl button:disabled{opacity:.3;cursor:default}
       .ctl svg{width:16px;height:16px}
       .pv,.nx{width:30px}
       .tg{flex:1;display:flex!important;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:600}
-      .tg svg{transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+      .tg svg{transition:transform .3s cubic-bezier(.22,1,.36,1)}
       .tg[aria-expanded=true]{color:#ff7a00!important}
       .tg[aria-expanded=true] svg{transform:rotate(180deg)}
       .eps{display:grid;grid-template-rows:0fr;opacity:0;visibility:hidden;margin:0 8px;
-        transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .25s,margin .32s,visibility 0s linear .32s}
+        transition:grid-template-rows .32s cubic-bezier(.22,1,.36,1),opacity .25s,margin .32s,visibility 0s linear .32s}
       .eps.o{grid-template-rows:1fr;opacity:1;visibility:visible;margin-bottom:8px;
-        transition:grid-template-rows .32s cubic-bezier(.2,.8,.2,1),opacity .25s,margin .32s}
+        transition:grid-template-rows .32s cubic-bezier(.22,1,.36,1),opacity .25s,margin .32s}
       .eps.now{transition:none}
       .eps>div{overflow:hidden;min-height:0}
       .sc{position:relative;max-height:186px;overflow:auto;overscroll-behavior:contain;scroll-behavior:smooth;padding:0 4px 4px;
-        border-radius:8px;background:#ffffff07;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
+        border-radius:4px;background:#ffffff07;scrollbar-width:thin;scrollbar-color:#ffffff30 transparent}
       .sc p{padding:10px 4px}
-      .sc h3{position:sticky;top:0;z-index:1;margin:0 -4px;padding:8px 12px 4px;background:#1d1d1d;color:#8a8a8a;
-        font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}
-      a.ep{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:6px;font-size:12.5px;
-        color:#d0d0d0;transition:background .15s,color .15s}
+      .sc h3{position:sticky;top:0;z-index:1;margin:0 -4px;padding:8px 12px 4px;background:#211e1b;color:#8a8278;
+        font-size:11px;font-weight:600}
+      a.ep{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:4px;font-size:12.5px;
+        color:#d6cfc5;transition:background .15s,color .15s}
       a.ep:hover{background:#ffffff0f;color:#fff}
-      a.ep small{color:#7a7a7a;font-size:11px}
+      a.ep small{color:#8a8278;font-size:11px}
       a.ep.cur{background:#ff7a001a;color:#ff7a00;font-weight:600}
       a.ep.cur small{color:#ff9a40}
       /* Apple-style picker: episodes settle at the middle, the ones toward the edges tilt away and fade */
@@ -422,7 +421,7 @@
     document.documentElement.append(room, host);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       aside.style.transition = '';
-      room.textContent += 'html{transition:padding-left .28s cubic-bezier(.2,.8,.2,1)}';
+      room.textContent += 'html{transition:padding-left .28s cubic-bezier(.22,1,.36,1)}';
     }));
     // A card or episode under the mouse is fetched ahead, like the page's own links (inject.js).
     const ahead = new Set([location.href]);

@@ -29,16 +29,16 @@
     const host = document.createElement('div');
     const r = host.attachShadow({ mode: 'closed' });
     r.innerHTML = `<style>
-      div{position:absolute;right:24px;bottom:84px;z-index:2147483647;width:260px;box-sizing:border-box;padding:14px 16px;border-radius:10px;
-        border:1px solid #ffffff1f;background:#202020eb;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 12px 40px #0009;
-        color:#f3f3f3;font:13px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;animation:in .3s cubic-bezier(.1,.9,.2,1)}
-      small{color:#a8a8a8}
+      div{position:absolute;right:24px;bottom:84px;z-index:2147483647;width:260px;box-sizing:border-box;padding:14px 16px;border-radius:4px;
+        border:1px solid #ffffff1f;background:#211e1beb;-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 12px 40px #0009;
+        color:#f2ede6;font:13px/1.35 'Segoe UI Variable Text','Segoe UI',sans-serif;animation:in .3s cubic-bezier(.22,1,.36,1)}
+      small{color:#a79f94}
       b{display:block;margin:2px 0 12px;font-size:15px;font-weight:600}
       nav{display:flex;gap:8px}
-      button{flex:1;padding:7px 0;border:0;border-radius:6px;font:600 12.5px 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer;
-        background:#ffffff17;color:#f3f3f3}
+      button{flex:1;padding:7px 0;border:0;border-radius:4px;font:600 12.5px 'Segoe UI Variable Text','Segoe UI',sans-serif;cursor:pointer;
+        background:#ffffff17;color:#f2ede6}
       button:hover{background:#ffffff26}
-      .go{background:#ff7a00;color:#1a1a1a}
+      .go{background:#ff7a00;color:#161412}
       .go:hover{background:#ff9233}
       button:focus-visible{outline:2px solid #fff;outline-offset:2px}
       @keyframes in{from{opacity:0;transform:translateY(10px)}}
@@ -123,7 +123,7 @@
       div{position:fixed;inset:0 0 auto;z-index:2147483647;height:40px;display:flex;align-items:center;justify-content:flex-end;padding:0 8px;
         box-sizing:border-box;background:linear-gradient(#000000b3,#0000);opacity:0;transition:opacity .2s;cursor:grab}
       div:hover{opacity:1}
-      button{display:flex;align-items:center;gap:6px;padding:5px 10px;border:0;border-radius:6px;background:#ffffff2e;color:#fff;cursor:pointer;
+      button{display:flex;align-items:center;gap:6px;padding:5px 10px;border:0;border-radius:4px;background:#ffffff2e;color:#fff;cursor:pointer;
         font:600 12px 'Segoe UI Variable Text','Segoe UI',sans-serif;-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
       button:hover{background:#ffffff47}
       button:focus-visible{outline:2px solid #fff;outline-offset:2px}
